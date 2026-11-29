@@ -31,6 +31,7 @@ type DecoderOutput = {
     } | undefined>;
     stalled: Signal<boolean>;
     stats: Signal<Stats | undefined>;
+    lagged: Signal<number>;
     jitter: Signal<Time.Milli | undefined>;
     buffered: Signal<Container.BufferedRanges>;
 };
