@@ -3,6 +3,7 @@ import { Time } from "@moq/net";
 import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Signal } from "@moq/signals";
 import type { Decoder } from "./decoder";
 import { canvasPresentationTransform } from "./presentation";
+import { RenderHost } from "./render-host";
 
 // Fraction of the canvas that must intersect the viewport before it counts as visible.
 const INTERSECTION_THRESHOLD = 0.01;
@@ -57,7 +58,7 @@ export class Renderer {
 	};
 	readonly out = readonlys(this.#out);
 
-	#ctx = new Signal<CanvasRenderingContext2D | undefined>(undefined);
+	#ctx = new Signal<CanvasRenderingContext2D | RenderHost | undefined>(undefined);
 	#signals = new Effect();
 
 	constructor(props: RendererProps) {
@@ -69,7 +70,7 @@ export class Renderer {
 
 		this.#signals.run((effect) => {
 			const canvas = effect.get(this.in.canvas);
-			this.#ctx.set(canvas?.getContext("2d") ?? undefined);
+			this.#ctx.set(canvas ? (RenderHost.for(canvas) ?? canvas.getContext("2d") ?? undefined) : undefined);
 		});
 
 		this.#signals.run(this.#runVisible.bind(this));
@@ -78,9 +79,15 @@ export class Renderer {
 	}
 
 	#runResize(effect: Effect) {
-		const values = effect.getAll([this.in.canvas, this.decoder.out.display]);
+		const values = effect.getAll([this.#ctx, this.decoder.out.display]);
 		if (!values) return; // Keep current canvas size until we have new dimensions
-		const [canvas, display] = values;
+		const [ctx, display] = values;
+
+		if (ctx instanceof RenderHost) {
+			ctx.resize(display.width, display.height);
+			return;
+		}
+		const canvas = ctx.canvas;
 
 		// Only update if dimensions actually changed (setting canvas.width/height clears the canvas)
 		// TODO I thought the signals library would prevent this, but I'm too lazy to investigate.
@@ -177,7 +184,13 @@ export class Renderer {
 		});
 	}
 
-	#render(ctx: CanvasRenderingContext2D, frame?: VideoFrame, video?: Catalog.Video) {
+	#render(ctx: CanvasRenderingContext2D | RenderHost, frame?: VideoFrame, video?: Catalog.Video) {
+		if (ctx instanceof RenderHost) {
+			if (frame) ctx.draw(frame.clone(), video);
+			else ctx.clear();
+			return;
+		}
+
 		if (!frame) {
 			// Clear canvas when no frame
 			ctx.fillStyle = "#000";
