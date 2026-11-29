@@ -36,6 +36,8 @@ const LEGACY_WARMUP_CALLBACKS = 3;
 // How long the playhead may stand still with this much decoded ahead of it before the graph is rebuilt.
 const WEDGED_FOR = 5000;
 const WEDGED_QUEUE = 1000;
+// A rebuild that didn't help won't help again soon: no output device, or a policy that keeps it off.
+const REBUILD_EVERY = 30_000;
 
 // A frame that starts this close to where the previous one ended is written right after it. RTMP stamps
 // in whole milliseconds, so a 1024-sample AAC frame (21.33ms) lands 21 or 22ms after the last one;
@@ -171,6 +173,7 @@ export class Decoder {
 
 		let last: Time.Milli | undefined;
 		let since: number | undefined;
+		let rebuilt = Number.NEGATIVE_INFINITY;
 		effect.interval(() => {
 			const at = this.#out.timestamp.peek();
 			const queued = at !== undefined && this.#out.buffered.peek().some((range) => range.end > at + WEDGED_QUEUE);
@@ -182,12 +185,17 @@ export class Decoder {
 			since ??= performance.now();
 			if (performance.now() - since < WEDGED_FOR) return;
 
-			console.warn("audio: playhead wedged, rebuilding the audio graph", {
-				at,
-				stalled: this.#out.stalled.peek(),
-				context: this.#out.context.peek()?.state,
-			});
 			since = undefined;
+			const context = this.#out.context.peek();
+			console.warn("audio: playhead wedged", { at, stalled: this.#out.stalled.peek(), context: context?.state });
+			// A suspended or interrupted context only needs resuming; a running one that has stopped
+			// pulling from the ring needs a new graph.
+			if (context && context.state !== "running") {
+				context.resume().catch(() => {});
+				return;
+			}
+			if (performance.now() - rebuilt < REBUILD_EVERY) return;
+			rebuilt = performance.now();
 			this.#rebuild.update((n) => n + 1);
 		}, 1000);
 	}
