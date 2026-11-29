@@ -5,6 +5,7 @@ import type * as Moq from "@moq/net";
 import { Announce, Error as NetError, Path } from "@moq/net";
 import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Signal } from "@moq/signals";
 
+import { Retry } from "./media";
 import { toHang } from "./msf";
 
 type ReferencedRendition = {
@@ -118,6 +119,7 @@ export class Broadcast {
 	// delivers it lands inside the same flush, where a value-compare coalesces the write away and
 	// strands the filtered copy on the previous contents.
 	readonly #raw = new Signal<Catalog.Root | undefined>(undefined);
+	#catalogRetry = new Retry();
 
 	#signals: Effect;
 
@@ -235,8 +237,12 @@ export class Broadcast {
 	}
 
 	#runCatalog(effect: Effect): void {
+		effect.get(this.#catalogRetry.count);
 		const enabled = effect.get(this.in.enabled);
-		if (!enabled) return;
+		if (!enabled) {
+			this.#clearCatalog();
+			return;
+		}
 
 		const catalogFormat = effect.get(this.in.catalogFormat);
 		const name = effect.get(this.in.name);
@@ -264,7 +270,10 @@ export class Broadcast {
 
 		const broadcast = effect.get(this.out.active);
 		// A withdrawn handle can close before its removal propagates through the active signal.
-		if (!broadcast || effect.get(broadcast.closed) !== undefined) return;
+		if (!broadcast || effect.get(broadcast.closed) !== undefined) {
+			this.#clearCatalog();
+			return;
+		}
 
 		this.#out.status.set("loading");
 
@@ -300,16 +309,25 @@ export class Broadcast {
 
 					this.#raw.set(Catalog.checkResolvable(Catalog.checkRenditions(update), name), true);
 					this.#out.status.set("live");
+					this.#catalogRetry.ok();
 				}
 			} catch (err) {
 				if (err instanceof NetError.Stream)
 					console.debug("catalog subscription ended", this.in.name.peek(), err);
 				else console.error("error fetching catalog", this.in.name.peek(), err);
 			} finally {
-				this.#raw.set(undefined);
-				this.#out.status.set("offline");
+				// A new handle for the same broadcast (a reconnect, a GOAWAY, a retry) keeps the catalog
+				// until its own arrives: emptying it tore down video and rebuilt the AudioContext each time.
+				// Where the broadcast is gone, the rerun clears it.
+				if (this.in.name.peek() !== name) this.#clearCatalog();
+				this.#catalogRetry.schedule(effect, "catalog");
 			}
 		});
+	}
+
+	#clearCatalog(): void {
+		this.#raw.set(undefined);
+		this.#out.status.set("offline");
 	}
 
 	// Where a rendition's `broadcast` reference points once resolved and gated on the announcement

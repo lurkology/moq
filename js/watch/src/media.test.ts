@@ -54,8 +54,8 @@ for (const end of [
 		try {
 			const pending = nextMedia(consumer);
 			track.close(end);
-			if (end instanceof Moq.Error.Stream) expect(await pending).toBeUndefined();
-			else await expect(pending).rejects.toBe(end);
+			if (end instanceof Moq.Error.Session) await expect(pending).rejects.toBe(end);
+			else expect(await pending).toBeUndefined();
 		} finally {
 			consumer.close();
 		}

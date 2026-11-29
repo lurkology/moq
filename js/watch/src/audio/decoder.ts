@@ -14,7 +14,7 @@ import {
 	Signal,
 } from "@moq/signals";
 import { base64ToBytes } from "../base64";
-import { nextMedia, subscribeMedia } from "../media";
+import { nextMedia, Retry, subscribeMedia } from "../media";
 
 import type { Sync } from "../sync";
 import { type AudioBuffer, createAudioBuffer } from "./buffer";
@@ -123,6 +123,8 @@ export class Decoder {
 
 	// Where the last frame written to the ring ended. See CONTIGUOUS.
 	#expected: Time.Micro | undefined;
+
+	#retry = new Retry();
 
 	// Bumped to build the audio graph again, when the watchdog finds it wedged.
 	#rebuild = new Signal(0);
@@ -297,6 +299,7 @@ export class Decoder {
 	}
 
 	#runDecoder(effect: Effect): void {
+		effect.get(this.#retry.count);
 		const enabled = effect.get(this.in.enabled);
 		if (!enabled) return;
 		if (effect.get(this.sync.out.instant)) return;
@@ -408,7 +411,7 @@ export class Decoder {
 					next.end !== undefined ||
 					next.discontinuity !== (discontinuity ?? next.discontinuity)
 				) {
-					if (!(await this.#play(effect, decoder, decoderConfig, order, order.flush()))) return;
+					if (!(await this.#play(effect, decoder, decoderConfig, order, order.flush()))) break;
 				}
 				if (!next) break;
 				discontinuity = next.discontinuity;
@@ -425,13 +428,15 @@ export class Decoder {
 				// Mark that we received this frame right now.
 				const timestamp = Time.Milli.fromMicro(frame.timestamp as Time.Micro);
 				this.sync.received(timestamp, "audio");
+				this.#retry.ok();
 
 				this.#out.stats.update((stats) => ({
 					bytesReceived: (stats?.bytesReceived ?? 0) + frame.payload.byteLength,
 				}));
 
-				if (!(await this.#play(effect, decoder, decoderConfig, order, order.push({ ...next, frame })))) return;
+				if (!(await this.#play(effect, decoder, decoderConfig, order, order.push({ ...next, frame })))) break;
 			}
+			this.#retry.schedule(effect, "audio");
 		});
 	}
 
@@ -497,7 +502,7 @@ export class Decoder {
 					next.end !== undefined ||
 					next.discontinuity !== (discontinuity ?? next.discontinuity)
 				) {
-					if (!(await this.#play(effect, decoder, decoderConfig, order, order.flush()))) return;
+					if (!(await this.#play(effect, decoder, decoderConfig, order, order.flush()))) break;
 				}
 				if (!next) break;
 				discontinuity = next.discontinuity;
@@ -514,13 +519,15 @@ export class Decoder {
 
 				const timestamp = Time.Milli.fromMicro(frame.timestamp);
 				this.sync.received(timestamp, "audio");
+				this.#retry.ok();
 
 				this.#out.stats.update((stats) => ({
 					bytesReceived: (stats?.bytesReceived ?? 0) + frame.payload.byteLength,
 				}));
 
-				if (!(await this.#play(effect, decoder, decoderConfig, order, order.push({ ...next, frame })))) return;
+				if (!(await this.#play(effect, decoder, decoderConfig, order, order.push({ ...next, frame })))) break;
 			}
+			this.#retry.schedule(effect, "audio");
 		});
 	}
 

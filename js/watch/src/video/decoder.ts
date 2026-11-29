@@ -14,7 +14,7 @@ import {
 	Signal,
 } from "@moq/signals";
 import { base64ToBytes } from "../base64";
-import { nextMedia, subscribeMedia } from "../media";
+import { nextMedia, Retry, subscribeMedia } from "../media";
 
 import type { Sync } from "../sync";
 import {
@@ -324,6 +324,7 @@ class DecoderTrack {
 	#skipThrough: number | undefined;
 	// Drops what the decoder holds, so a skip doesn't wait on decodes it is abandoning.
 	#flush: (() => void) | undefined;
+	#retry = new Retry();
 
 	#signals = new Effect();
 
@@ -339,6 +340,11 @@ class DecoderTrack {
 	}
 
 	#run(effect: Effect): void {
+		effect.get(this.#retry.count);
+		this.#group = undefined;
+		this.#skipThrough = undefined;
+		// A subscription starts from the last keyframe, whose frames would all look late to "adaptive".
+		this.sync.settle();
 		const sub = subscribeMedia(effect, {
 			broadcast: this.broadcast,
 			track: this.track,
@@ -397,8 +403,8 @@ class DecoderTrack {
 			},
 			// TODO bubble up error
 			error: (error) => {
+				// The read loop stops at the closed decoder and subscribes again with a new one.
 				console.error("video decoder error", error);
-				effect.close();
 			},
 		});
 		effect.cleanup(() => {
@@ -471,6 +477,7 @@ class DecoderTrack {
 				// Mark that we received this frame right now.
 				const timestamp = Time.Milli.fromMicro(frame.timestamp as Time.Micro);
 				this.sync.received(timestamp, "video");
+				this.#retry.ok();
 
 				const chunk = new EncodedVideoChunk({
 					type: frame.keyframe ? "key" : "delta",
@@ -489,10 +496,12 @@ class DecoderTrack {
 
 				previous = frame.timestamp;
 
+				if (decoder.state === "closed") break;
 				latest = next.group;
 				this.#group = next.group;
 				decoder.decode(chunk);
 			}
+			this.#retry.schedule(effect, `video ${this.track}`);
 		});
 	}
 
@@ -557,6 +566,7 @@ class DecoderTrack {
 				// Mark that we received this frame right now.
 				const timestamp = Time.Milli.fromMicro(frame.timestamp);
 				this.sync.received(timestamp, "video");
+				this.#retry.ok();
 
 				// Track decode buffer (see #runLegacy: bridge on the consumer's continuity signal,
 				// never on group adjacency, which proves nothing about the timeline).
@@ -577,6 +587,7 @@ class DecoderTrack {
 					}),
 				);
 			}
+			this.#retry.schedule(effect, `video ${this.track}`);
 		});
 	}
 
