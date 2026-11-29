@@ -73,6 +73,11 @@ type SyncOutput = {
 	// Derived: `delay + buffer`, the furthest a held frame may sit ahead of the playhead. Feeds the
 	// transport subscription and the container consumer, which bound the same span. Always finite.
 	maxAge: Signal<Time.Milli>;
+
+	// Derived: whether the delay is "instant". Read this rather than `in.delay` to react to the mode
+	// alone: a numeric delay can change often, and resubscribing on each change can be
+	// refused by a relay that hasn't closed the previous subscription yet.
+	instant: Signal<boolean>;
 };
 
 export class Sync {
@@ -85,6 +90,7 @@ export class Sync {
 		timestamp: new Signal<Time.Milli | undefined>(undefined),
 		buffered: new Signal<boolean>(false),
 		maxAge: new Signal<Time.Milli>(Time.Milli.zero),
+		instant: new Signal<boolean>(false),
 	};
 	readonly out = readonlys(this.#out);
 
@@ -105,6 +111,7 @@ export class Sync {
 			probe: getter(props?.probe),
 		};
 
+		this.#signals.run((effect) => this.#out.instant.set(effect.get(this.in.delay) === "instant"));
 		this.#signals.run(this.#runJitter.bind(this));
 		this.#signals.run(this.#runDelay.bind(this));
 		this.#signals.run(this.#runMaxAge.bind(this));
