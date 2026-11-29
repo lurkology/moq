@@ -218,7 +218,8 @@ export default class MoqWatch extends HTMLElement {
 			if (muted) {
 				this.#unmuteVolume = this.controls.volume.peek() || 0.5;
 				this.controls.volume.set(0);
-			} else {
+			} else if (this.controls.volume.peek() === 0) {
+				// A volume set while muted is what unmuted it, and stands over the stashed one.
 				this.controls.volume.set(this.#unmuteVolume);
 			}
 		});
