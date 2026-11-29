@@ -5,6 +5,9 @@ import { type Dispose, type Getter, type Inputs, type Readonlys, Signal } from "
  * How far playback trails the live edge.
  *
  * `"auto"` (the default) sizes the jitter buffer from the connection RTT and rendition jitter.
+ * `"adaptive"` is `"auto"` with a floor learned from how late frames actually arrive, modeled on
+ * libwebrtc's NetEq (see {@link JitterBuffer}): it rises at once and comes down slowly, since every
+ * change of the delay is heard.
  * A `Time.Milli` fixes the total delay at that number, ignoring rendition delay and jitter.
  *
  * `"instant"` drops the buffer and the pacing together: nothing is held, and {@link Sync.wait}
@@ -13,7 +16,7 @@ import { type Dispose, type Getter, type Inputs, type Readonlys, Signal } from "
  * the owner's business: a ring with no depth underruns, so whoever wants this mode is expected to
  * turn audio off.
  */
-export type Delay = "instant" | "auto" | Time.Milli;
+export type Delay = "instant" | "auto" | "adaptive" | Time.Milli;
 export type SyncInput = {
     /** How far playback trails the live edge. See {@link Delay}. */
     delay: Getter<Delay>;
@@ -39,6 +42,7 @@ type SyncOutput = {
     timestamp: Signal<Time.Milli | undefined>;
     buffered: Signal<boolean>;
     maxAge: Signal<Time.Milli>;
+    instant: Signal<boolean>;
 };
 export declare class Sync {
     #private;
@@ -48,6 +52,11 @@ export declare class Sync {
     /** Include a decoder's rendition delay in the "auto" playback clock until disposed. */
     register(jitter: Getter<Time.Milli | undefined>): Dispose;
     received(timestamp: Time.Milli, label?: string): void;
+    /**
+     * Hold "adaptive" learning for a while: call when a track starts over (after a pause, or for
+     * another rendition), since it is sent from its last keyframe and every frame of that looks late.
+     */
+    settle(): void;
     reset(): void;
     now(): Time.Milli | undefined;
     wait(timestamp: Time.Milli): Promise<void>;

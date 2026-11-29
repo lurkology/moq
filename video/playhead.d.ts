@@ -25,8 +25,8 @@ export interface CaughtUp {
  * playhead, and it runs ahead of both playheads whenever delivery is late, because the sync
  * reference only ever moves down. Barring on live would promote in the first case (replaying
  * everything between the two playheads) and stall the switch outright in the second. Waiting on
- * the outgoing playhead always terminates: live recovers at wall-clock rate, and the incoming
- * rendition fills its buffer meanwhile.
+ * the outgoing playhead terminates as long as the incoming rendition decodes faster than real time;
+ * one that doesn't skips its backlog after `CATCH_UP` (see the decoder).
  */
 export declare function caughtUp(props: CaughtUp): boolean;
 /** The rendition delays that can be present during a track handoff. */

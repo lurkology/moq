@@ -1,4 +1,4 @@
-import { h as e, t } from "./player-CDx2rRaD.js";
+import { h as e, t } from "./player-zb1XYOUi.js";
 import * as n from "@moq/net";
 import { Time as r } from "@moq/net";
 import { Effect as i, Signal as a } from "@moq/signals";
@@ -38,9 +38,9 @@ function l(e) {
 function u(e) {
 	let t = e?.trim();
 	if (!t || t === "auto") return "auto";
-	if (t === "instant") return "instant";
+	if (t === "instant" || t === "adaptive") return t;
 	let n = o(t);
-	return n === void 0 ? (console.warn(`moq-watch: invalid delay="${e}", expected "auto", "instant", or a duration like "300ms"`), "auto") : n;
+	return n === void 0 ? (console.warn(`moq-watch: invalid delay="${e}", expected "auto", "adaptive", "instant", or a duration like "300ms"`), "auto") : n;
 }
 function d(e) {
 	let t = e?.trim();
@@ -101,7 +101,7 @@ var m = new FinalizationRegistry((e) => e.close()), h = class extends HTMLElemen
 			container: this.#a,
 			...this.controls
 		}), this.signals.cleanup(() => this.player.close()), this.broadcast = this.player.broadcast, this.video = this.player.video, this.audio = this.player.audio, this.renderer = this.player.renderer, this.emitter = this.player.emitter, this.text = this.player.text, this.textRenderer = this.player.textRenderer, this.sync = this.player.sync, this.signals.run((e) => {
-			e.get(this.controls.muted) ? (this.#c = this.controls.volume.peek() || .5, this.controls.volume.set(0)) : this.controls.volume.set(this.#c);
+			e.get(this.controls.muted) ? (this.#c = this.controls.volume.peek() || .5, this.controls.volume.set(0)) : this.controls.volume.peek() === 0 && this.controls.volume.set(this.#c);
 		}), this.signals.run((e) => {
 			let t = e.get(this.controls.volume);
 			this.controls.muted.set(t === 0);

@@ -11,6 +11,6 @@ export type CanvasPresentationTransform = {
 /** Return dimensions after applying a clockwise quarter-turn. */
 export declare function rotateVideoDimensions(dimensions: VideoDimensions, rotation?: number): VideoDimensions;
 /** Return the canvas transform needed to render a catalog video presentation. */
-export declare function canvasPresentationTransform(output: VideoDimensions, video?: Catalog.Video): CanvasPresentationTransform;
+export declare function canvasPresentationTransform(output: VideoDimensions, video?: Pick<Catalog.Video, "rotation" | "flip">): CanvasPresentationTransform;
 export {};
 //# sourceMappingURL=presentation.d.ts.map
