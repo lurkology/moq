@@ -37,6 +37,12 @@ const LEGACY_WARMUP_CALLBACKS = 3;
 const WEDGED_FOR = 5000;
 const WEDGED_QUEUE = 1000;
 
+// A frame that starts this close to where the previous one ended is written right after it. RTMP stamps
+// in whole milliseconds, so a 1024-sample AAC frame (21.33ms) lands 21 or 22ms after the last one;
+// written where it says, every frame left a gap or cut into its neighbor, which Firefox, unlike
+// Chrome, passes through from the container to the decoded audio.
+const CONTIGUOUS = 2000 as Time.Micro;
+
 export type DecoderInput = {
 	// Whether to download the audio track. Defaults to true.
 	enabled: Getter<boolean>;
@@ -114,6 +120,9 @@ export class Decoder {
 
 	// Which subscription the ring's buffered samples came from. See #runDecoder.
 	#handover = new Handover();
+
+	// Where the last frame written to the ring ended. See CONTIGUOUS.
+	#expected: Time.Micro | undefined;
 
 	// Bumped to build the audio graph again, when the watchdog finds it wedged.
 	#rebuild = new Signal(0);
@@ -563,7 +572,10 @@ export class Decoder {
 	}
 
 	#emit(sample: AudioData, decoded: DecodedSpan = this.#terminal.span(sample)) {
-		const { timestamp, frameOffset, frames } = decoded;
+		const { frameOffset, frames } = decoded;
+		let { timestamp } = decoded;
+		const expected = this.#expected;
+		if (expected !== undefined && Math.abs(timestamp - expected) <= CONTIGUOUS) timestamp = expected;
 		const timestampMilli = Time.Milli.fromMicro(timestamp);
 		if (frames === 0) {
 			sample.close();
@@ -589,6 +601,7 @@ export class Decoder {
 
 		// Calculate end time from sample duration
 		const durationMicro = ((frames / sample.sampleRate) * 1_000_000) as Time.Micro;
+		this.#expected = (timestamp + durationMicro) as Time.Micro;
 		const durationMilli = Time.Milli.fromMicro(durationMicro);
 		const end = Time.Milli.add(timestampMilli, durationMilli);
 
@@ -662,6 +675,7 @@ export class Decoder {
 	// Use in buffered mode at an utterance boundary (see Sync.reset).
 	reset(): void {
 		this.#ring?.reset();
+		this.#expected = undefined;
 	}
 
 	// Apply ordered container metadata before handling the result. An endpoint that also
@@ -674,6 +688,7 @@ export class Decoder {
 	}): boolean {
 		if (!this.#terminal.update(next)) return false;
 		this.#ring?.reset();
+		this.#expected = undefined;
 		this.sync.reset();
 		return true;
 	}
