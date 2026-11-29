@@ -31,6 +31,9 @@ import type { Source } from "./source";
 // The amount of time to wait before considering the video to be buffering.
 const BUFFERING = Time.Milli(500);
 
+// How long a new rendition gets to catch up to the one it replaces before it skips its backlog.
+const CATCH_UP = Time.Milli(3000);
+
 export type DecoderInput = {
 	/** Whether to download the video track. Defaults to true; the parent may wire it from the renderer's output. */
 	enabled: Getter<boolean>;
@@ -184,6 +187,11 @@ export class Decoder {
 
 		effect.cleanup(() => pending?.close());
 
+		// A rendition that hasn't caught up by now may never, so it starts again from the next group.
+		effect.interval(() => {
+			if (pending && this.#active.peek()) pending.skipBacklog();
+		}, CATCH_UP);
+
 		effect.run((effect) => {
 			if (!pending) return;
 
@@ -311,6 +319,12 @@ class DecoderTrack {
 	// so in-flight decodes from before a rewind can be dropped on output.
 	#discontinuity = 0;
 
+	// The newest group handed to the decoder, and the group a skip drops frames up to.
+	#group: number | undefined;
+	#skipThrough: number | undefined;
+	// Drops what the decoder holds, so a skip doesn't wait on decodes it is abandoning.
+	#flush: (() => void) | undefined;
+
 	#signals = new Effect();
 
 	constructor(props: DecoderTrackProps) {
@@ -418,7 +432,7 @@ class DecoderTrack {
 			this.buffered.update(() => Container.mergeBufferedRanges(network, decode));
 		});
 
-		decoder.configure({
+		const config: VideoDecoderConfig = {
 			codec: this.config.codec,
 			description: this.config.description ? Util.Hex.toBytes(this.config.description) : undefined,
 			displayAspectWidth: this.config.displayAspectWidth,
@@ -426,7 +440,9 @@ class DecoderTrack {
 			optimizeForLatency: this.config.optimizeForLatency,
 			// @ts-expect-error Only supported by Chrome, so the renderer has to flip manually.
 			flip: false,
-		});
+		};
+		decoder.configure(config);
+		this.#watchFlush(effect, decoder, config);
 
 		let previous: Time.Micro | undefined;
 		let latest: number | undefined;
@@ -450,7 +466,7 @@ class DecoderTrack {
 					frameCount: (current?.frameCount ?? 0) + (stale ? 0 : 1),
 					bytesReceived: (current?.bytesReceived ?? 0) + frame.payload.byteLength,
 				}));
-				if (stale) continue;
+				if (stale || this.#skipping(next.group)) continue;
 
 				// Mark that we received this frame right now.
 				const timestamp = Time.Milli.fromMicro(frame.timestamp as Time.Micro);
@@ -474,6 +490,7 @@ class DecoderTrack {
 				previous = frame.timestamp;
 
 				latest = next.group;
+				this.#group = next.group;
 				decoder.decode(chunk);
 			}
 		});
@@ -501,7 +518,7 @@ class DecoderTrack {
 		});
 
 		// Configure decoder with description from catalog
-		decoder.configure({
+		const config: VideoDecoderConfig = {
 			codec: this.config.codec,
 			description,
 			displayAspectWidth: this.config.displayAspectWidth,
@@ -509,7 +526,9 @@ class DecoderTrack {
 			optimizeForLatency: this.config.optimizeForLatency,
 			// @ts-expect-error Only supported by Chrome, so the renderer has to flip manually.
 			flip: false,
-		});
+		};
+		decoder.configure(config);
+		this.#watchFlush(effect, decoder, config);
 
 		let previous: Time.Micro | undefined;
 		let latest: number | undefined;
@@ -533,7 +552,7 @@ class DecoderTrack {
 					frameCount: (current?.frameCount ?? 0) + (stale ? 0 : 1),
 					bytesReceived: (current?.bytesReceived ?? 0) + frame.payload.byteLength,
 				}));
-				if (stale) continue;
+				if (stale || this.#skipping(next.group)) continue;
 
 				// Mark that we received this frame right now.
 				const timestamp = Time.Milli.fromMicro(frame.timestamp);
@@ -549,6 +568,7 @@ class DecoderTrack {
 
 				if (decoder.state === "closed") break;
 				latest = next.group;
+				this.#group = next.group;
 				decoder.decode(
 					new EncodedVideoChunk({
 						type: frame.keyframe ? "key" : "delta",
@@ -557,6 +577,35 @@ class DecoderTrack {
 					}),
 				);
 			}
+		});
+	}
+
+	/**
+	 * Drop the rest of the group being decoded, and what the decoder still holds of it, and pick up at
+	 * the next one. A rendition joined mid-group starts behind by the part of the group already played,
+	 * and one that decodes no faster than real time never makes that up.
+	 */
+	skipBacklog(): void {
+		if (this.#group === undefined) return;
+		this.#skipThrough = this.#group;
+		this.#flush?.();
+	}
+
+	#skipping(group: number): boolean {
+		if (this.#skipThrough === undefined) return false;
+		if (group <= this.#skipThrough) return true;
+		this.#skipThrough = undefined;
+		return false;
+	}
+
+	#watchFlush(effect: Effect, decoder: VideoDecoder, config: VideoDecoderConfig): void {
+		this.#flush = () => {
+			if (decoder.state !== "configured") return;
+			decoder.reset();
+			decoder.configure(config);
+		};
+		effect.cleanup(() => {
+			this.#flush = undefined;
 		});
 	}
 
