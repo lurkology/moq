@@ -23,6 +23,8 @@ const workers = new FinalizationRegistry<Worker>((worker) => worker.terminate())
 export class RenderHost {
 	#worker: Worker;
 	#busy = false;
+	// Set when the worker failed: frames are dropped rather than queued on a worker that won't answer.
+	#failed = false;
 	#pending?: { frame: VideoFrame; video?: Catalog.Video };
 	#width = 0;
 	#height = 0;
@@ -31,6 +33,13 @@ export class RenderHost {
 		// the worker first: a canvas whose control went to a worker that failed to start can't fall back to a context
 		this.#worker = new Worker(RenderWorker, { type: "module" });
 		const offscreen = canvas.transferControlToOffscreen();
+		this.#worker.onerror = (event) => {
+			console.error("moq-watch: render worker failed", event.message);
+			this.#failed = true;
+			this.#busy = false;
+			this.#pending?.frame.close();
+			this.#pending = undefined;
+		};
 		this.#worker.onmessage = () => {
 			this.#busy = false;
 			const next = this.#pending;
@@ -78,6 +87,10 @@ export class RenderHost {
 
 	/** Takes ownership of `frame`. */
 	draw(frame: VideoFrame, video?: Catalog.Video) {
+		if (this.#failed) {
+			frame.close();
+			return;
+		}
 		if (this.#busy) {
 			this.#pending?.frame.close();
 			this.#pending = { frame, video };
