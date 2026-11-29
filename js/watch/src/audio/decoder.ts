@@ -39,6 +39,29 @@ const WEDGED_QUEUE = 1000;
 // A rebuild that didn't help won't help again soon: no output device, or a policy that keeps it off.
 const REBUILD_EVERY = 30_000;
 
+// A missing stretch of Opus up to this long is concealed: the decoder is handed a packet of its TOC
+// byte alone for each lost frame, which libopus plays as a lost one, continuing the sound, rather than
+// the ring playing a hole of silence. WHIP audio that a loss took and no resend brought back left
+// such holes. A longer gap is an outage, and plays as one.
+const CONCEAL_MAX = 120_000 as Time.Micro;
+
+/** The length of one frame of an Opus packet in microseconds, and how many it holds (RFC 6716 section 3.1). */
+function opusFrames(packet: Uint8Array): { frame: number; count: number } | undefined {
+	const toc = packet[0];
+	if (toc === undefined) return undefined;
+	const config = toc >> 3;
+	// SILK: 10, 20, 40, 60ms; hybrid: 10, 20ms; CELT: 2.5, 5, 10, 20ms
+	const frame =
+		config < 12
+			? [10_000, 20_000, 40_000, 60_000][config % 4]
+			: config < 16
+				? [10_000, 20_000][config % 2]
+				: [2_500, 5_000, 10_000, 20_000][config % 4];
+	const code = toc & 0x3;
+	const count = code === 0 ? 1 : code < 3 ? 2 : (packet[1] ?? 0) & 0x3f;
+	return frame && count ? { frame, count } : undefined;
+}
+
 // A frame that starts this close to where the previous one ended is written right after it. RTMP stamps
 // in whole milliseconds, so a 1024-sample AAC frame (21.33ms) lands 21 or 22ms after the last one;
 // written where it says, every frame left a gap or cut into its neighbor, which Firefox, unlike
@@ -125,6 +148,10 @@ export class Decoder {
 
 	// Where the last frame written to the ring ended. See CONTIGUOUS.
 	#expected: Time.Micro | undefined;
+
+	// The last Opus packet decoded: where it ended, how long a frame of it is, and its TOC byte. See
+	// CONCEAL_MAX.
+	#opus: { end: number; frame: number; toc: number } | undefined;
 
 	#retry = new Retry();
 
@@ -334,6 +361,7 @@ export class Decoder {
 		// overwrites the slots it lands on, but a publisher writing ahead of real-time leaves seconds
 		// of tail beyond them. Drop that once the replacement's first frame says where it starts.
 		this.#handover.opened();
+		this.#opus = undefined;
 
 		const sub = subscribeMedia(effect, {
 			broadcast: active,
@@ -575,6 +603,7 @@ export class Decoder {
 			// A fatal decode error closes the decoder, so decoding again throws InvalidStateError out
 			// of the loop. Stop instead: the error callback already reported the real failure.
 			if (decoder.state === "closed") return false;
+			if (config.codec === "opus") this.#conceal(decoder, frame);
 			decoder.decode(
 				new EncodedAudioChunk({
 					type: frame.keyframe ? "key" : "delta",
@@ -584,6 +613,23 @@ export class Decoder {
 			);
 		}
 		return true;
+	}
+
+	#conceal(decoder: AudioDecoder, frame: { timestamp: number; payload: Uint8Array }): void {
+		const frames = opusFrames(frame.payload);
+		const last = this.#opus;
+		if (last && frame.timestamp - last.end >= last.frame / 2 && frame.timestamp - last.end <= CONCEAL_MAX) {
+			for (let at = last.end; at + last.frame / 2 <= frame.timestamp; at += last.frame) {
+				decoder.decode(
+					new EncodedAudioChunk({ type: "key", timestamp: at, data: new Uint8Array([last.toc & 0xfc]) }),
+				);
+			}
+		}
+		this.#opus = frames && {
+			end: frame.timestamp + frames.frame * frames.count,
+			frame: frames.frame,
+			toc: frame.payload[0],
+		};
 	}
 
 	#emit(sample: AudioData, decoded: DecodedSpan = this.#terminal.span(sample)) {
@@ -691,6 +737,7 @@ export class Decoder {
 	reset(): void {
 		this.#ring?.reset();
 		this.#expected = undefined;
+		this.#opus = undefined;
 	}
 
 	// Apply ordered container metadata before handling the result. An endpoint that also
@@ -704,6 +751,7 @@ export class Decoder {
 		if (!this.#terminal.update(next)) return false;
 		this.#ring?.reset();
 		this.#expected = undefined;
+		this.#opus = undefined;
 		this.sync.reset();
 		return true;
 	}
