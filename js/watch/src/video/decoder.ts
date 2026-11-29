@@ -340,6 +340,9 @@ class DecoderTrack {
 	#retry = new Retry();
 	// When decoded frames first fell `LAG` behind, and how far, while they still are.
 	#behind: { at: Time.Milli; lag: Time.Milli } | undefined;
+	// The first frame of the subscription's second group. The first is the backlog a subscription starts with, which
+	// even a decoder faster than real time takes a while to work off.
+	#judgeFrom: Time.Milli | undefined;
 
 	#signals = new Effect();
 
@@ -360,6 +363,7 @@ class DecoderTrack {
 		this.#group = undefined;
 		this.#skipThrough = undefined;
 		this.#behind = undefined;
+		this.#judgeFrom = undefined;
 		// A subscription starts from the last keyframe, whose frames would all look late to "adaptive".
 		this.sync.settle();
 		const sub = subscribeMedia(effect, {
@@ -521,7 +525,7 @@ class DecoderTrack {
 
 				if (decoder.state === "closed") break;
 				latest = next.group;
-				this.#group = next.group;
+				this.#fed(next.group, timestamp);
 				decoder.decode(chunk);
 			}
 			this.#retry.schedule(effect, `video ${this.track}`);
@@ -601,7 +605,7 @@ class DecoderTrack {
 
 				if (decoder.state === "closed") break;
 				latest = next.group;
-				this.#group = next.group;
+				this.#fed(next.group, timestamp);
 				decoder.decode(
 					new EncodedVideoChunk({
 						type: frame.keyframe ? "key" : "delta",
@@ -632,6 +636,7 @@ class DecoderTrack {
 	#lagging(timestamp: Time.Milli): boolean {
 		const now = this.sync.now();
 		if (now === undefined || this.#skipThrough !== undefined) return false;
+		if (this.#judgeFrom === undefined || timestamp < this.#judgeFrom) return false;
 		const lag = Time.Milli.sub(now, timestamp);
 		if (lag < LAG) {
 			this.#behind = undefined;
@@ -646,6 +651,12 @@ class DecoderTrack {
 		const gained = this.#behind.lag - lag;
 		this.#behind = gained > LAG_FOR / 2 ? { at, lag } : undefined;
 		return this.#behind === undefined;
+	}
+
+	#fed(group: number, timestamp: Time.Milli): void {
+		if (this.#judgeFrom === undefined && this.#group !== undefined && group !== this.#group)
+			this.#judgeFrom = timestamp;
+		this.#group = group;
 	}
 
 	#skipping(group: number): boolean {
