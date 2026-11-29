@@ -666,7 +666,15 @@ export class Subscriber {
 			// UNSUBSCRIBE here would name a request it has already torn down.
 			if (terminal !== publisherEnded) await this.#cancelSubscribe(stream, requestId);
 
-			stream.close();
+			// v17+ end a subscription with the stream reset, not a FIN: Firefox's STOP_SENDING alone
+			// left the relay holding it, refusing the next SUBSCRIBE for the track as a duplicate.
+			// Earlier versions cancelled with the UNSUBSCRIBE above.
+			const legacy =
+				this.#session.version === Version.DRAFT_14 ||
+				this.#session.version === Version.DRAFT_15 ||
+				this.#session.version === Version.DRAFT_16;
+			if (terminal === publisherEnded || legacy) stream.close();
+			else stream.abort(new StreamError(StreamCode.Cancel, { message: "cancel" }));
 			console.debug(`subscribe close: id=${requestId} broadcast=${broadcast} track=${request.name}`);
 		} catch (err) {
 			const e = await sessionCause(this.#quic, err);
