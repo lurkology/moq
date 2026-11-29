@@ -27,7 +27,8 @@ self.onmessage = (event: MessageEvent<Message>) => {
 			try {
 				if (!ctx) break;
 				ctx.save();
-				clear(ctx);
+				// An unrotated frame covers the canvas, and clearing a 4K one first costs Chromium about 10ms.
+				if (rotation) clear(ctx);
 				if (!rotation) {
 					if (flip) {
 						ctx.scale(-1, 1);
