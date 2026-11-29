@@ -10,11 +10,15 @@ import {
 	readonlys,
 	Signal,
 } from "@moq/signals";
+import { JitterBuffer, MIN_DELAY } from "./jitter";
 
 /**
  * How far playback trails the live edge.
  *
  * `"auto"` (the default) sizes the jitter buffer from the connection RTT and rendition jitter.
+ * `"adaptive"` is `"auto"` with a floor learned from how late frames actually arrive, modeled on
+ * libwebrtc's NetEq (see {@link JitterBuffer}): it rises at once and comes down slowly, since every
+ * change of the delay is heard.
  * A `Time.Milli` fixes the total delay at that number, ignoring rendition delay and jitter.
  *
  * `"instant"` drops the buffer and the pacing together: nothing is held, and {@link Sync.wait}
@@ -23,10 +27,14 @@ import {
  * the owner's business: a ring with no depth underruns, so whoever wants this mode is expected to
  * turn audio off.
  */
-export type Delay = "instant" | "auto" | Time.Milli;
+export type Delay = "instant" | "auto" | "adaptive" | Time.Milli;
 
 const MIN_JITTER = Time.Milli(20);
 const FALLBACK_JITTER = Time.Milli(100);
+
+// A track that starts over, after a pause or for another rendition, is sent from its last keyframe on:
+// frames up to a keyframe interval old, which "adaptive" would count as that late and buffer for.
+const SETTLE = Time.Milli(3000);
 
 export type SyncInput = {
 	/** How far playback trails the live edge. See {@link Delay}. */
@@ -75,7 +83,7 @@ type SyncOutput = {
 	maxAge: Signal<Time.Milli>;
 
 	// Derived: whether the delay is "instant". Read this rather than `in.delay` to react to the mode
-	// alone: a numeric delay can change often, and resubscribing on each change can be
+	// alone: a numeric or adaptive delay changes often, and resubscribing on each change can be
 	// refused by a relay that hasn't closed the previous subscription yet.
 	instant: Signal<boolean>;
 };
@@ -102,6 +110,12 @@ export class Sync {
 	#minRtt: number | undefined;
 	#media = new Signal<{ jitter: Getter<Time.Milli | undefined> }[]>([]);
 
+	// "adaptive" only: what arrival has taught, the floor it puts under the delay, and when the
+	// settle window after a restart ends.
+	#adaptive: JitterBuffer | undefined;
+	#target = new Signal<Time.Milli>(Time.Milli(MIN_DELAY));
+	#settled = 0;
+
 	#signals = new Effect();
 
 	constructor(props?: Inputs<SyncInput>) {
@@ -112,6 +126,7 @@ export class Sync {
 		};
 
 		this.#signals.run((effect) => this.#out.instant.set(effect.get(this.in.delay) === "instant"));
+		this.#signals.run(this.#runAdaptive.bind(this));
 		this.#signals.run(this.#runJitter.bind(this));
 		this.#signals.run(this.#runDelay.bind(this));
 		this.#signals.run(this.#runMaxAge.bind(this));
@@ -132,6 +147,17 @@ export class Sync {
 
 		this.#out.buffered.set(buffer > 0);
 		this.#out.maxAge.set(Time.Milli.add(delay, buffer));
+	}
+
+	#runAdaptive(effect: Effect): void {
+		if (effect.get(this.in.delay) !== "adaptive") return;
+
+		const jitter = new JitterBuffer();
+		this.#adaptive = jitter;
+		this.#target.set(Time.Milli(jitter.delay));
+		effect.cleanup(() => {
+			this.#adaptive = undefined;
+		});
 	}
 
 	#runJitter(effect: Effect): void {
@@ -183,13 +209,48 @@ export class Sync {
 
 		// "auto" includes the rendition's own delay; "instant" holds nothing at all.
 		const instant = configured === "instant";
-		const delay = instant ? Time.Milli.zero : Time.Milli.add(media, jitter);
+		let delay = instant ? Time.Milli.zero : Time.Milli.add(media, jitter);
+		if (configured === "adaptive") delay = Time.Milli.max(delay, effect.get(this.#target));
 		this.#out.delay.set(delay);
 	}
 
 	// Fold a newly received frame into the reference. The reference anchors playback to the
 	// wall clock; we lower it (skip ahead) only when keeping it would push the lookahead past `maxAge`.
 	received(timestamp: Time.Milli, label = ""): void {
+		this.#anchor(timestamp, label);
+		this.#adapt(timestamp);
+	}
+
+	/**
+	 * Hold "adaptive" learning for a while: call when a track starts over (after a pause, or for
+	 * another rendition), since it is sent from its last keyframe and every frame of that looks late.
+	 */
+	settle(): void {
+		this.#settled = Time.Milli.now() + SETTLE;
+	}
+
+	#adapt(timestamp: Time.Milli): void {
+		const jitter = this.#adaptive;
+		if (!jitter) return;
+
+		const reference = this.#out.reference.peek();
+		const now = Time.Milli.now();
+		// A hidden tab's throttled main thread makes every frame look late.
+		if (reference === undefined || now < this.#settled || (typeof document !== "undefined" && document.hidden))
+			return;
+
+		jitter.add(Time.Milli.sub(Time.Milli.sub(now, timestamp), reference), now);
+		const lift = jitter.takeLift();
+		if (lift) {
+			// Every frame of a while arrived at least `lift` behind the reference, so the reference
+			// moves that much later, and what was learned comes down with it.
+			this.#out.reference.set(Time.Milli.add(reference, Time.Milli(lift)));
+			jitter.rebase(lift);
+		}
+		this.#target.set(Time.Milli(jitter.delay));
+	}
+
+	#anchor(timestamp: Time.Milli, label: string): void {
 		this.#out.timestamp.update((current) => (current === undefined || timestamp > current ? timestamp : current));
 		const now = Time.Milli.now();
 		const ref = Time.Milli.sub(now, timestamp);

@@ -152,6 +152,11 @@ export class Player {
 		this.#signals.cleanup(() => this.textRenderer.close());
 
 		this.#signals.run((effect) => {
+			effect.get(this.in.paused);
+			effect.get(videoSource.out.track);
+			this.sync.settle();
+		});
+		this.#signals.run((effect) => {
 			this.#captionsEnabled.set(effect.get(this.in.enabled) && !effect.get(this.in.paused));
 		});
 		this.#signals.run((effect) => {

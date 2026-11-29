@@ -50,14 +50,16 @@ function parseVisible(value: string | null): Video.Visible {
 	return "20%";
 }
 
-// Parse the `delay` attribute: "auto" (adaptive), "instant" (no buffer, no pacing), or a duration.
+// Parse the `delay` attribute: "auto", "adaptive" (learned from arrivals), "instant" (no buffer, no pacing), or a duration.
 function parseDelay(value: string | null): Delay {
 	const trimmed = value?.trim();
 	if (!trimmed || trimmed === "auto") return "auto";
-	if (trimmed === "instant") return "instant";
+	if (trimmed === "instant" || trimmed === "adaptive") return trimmed;
 	const parsed = parseDuration(trimmed);
 	if (parsed !== undefined) return parsed;
-	console.warn(`moq-watch: invalid delay="${value}", expected "auto", "instant", or a duration like "300ms"`);
+	console.warn(
+		`moq-watch: invalid delay="${value}", expected "auto", "adaptive", "instant", or a duration like "300ms"`,
+	);
 	return "auto";
 }
 
@@ -458,8 +460,9 @@ export default class MoqWatch extends HTMLElement {
 	/**
 	 * How far playback trails the live edge, in milliseconds. See {@link Delay}.
 	 *
-	 * `"auto"` (the default) sizes the jitter buffer from the connection RTT. `"instant"` drops the
-	 * clock instead: video paints the moment it decodes and audio is disabled.
+	 * `"auto"` (the default) sizes the jitter buffer from the connection RTT. `"adaptive"` also learns
+	 * a floor from how late frames arrive. `"instant"` drops the clock instead: video paints the moment
+	 * it decodes and audio is disabled.
 	 */
 	get delay(): Delay {
 		return this.controls.delay.peek();
