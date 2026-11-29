@@ -1,0 +1,257 @@
+import { ProtocolViolation, reason, SessionError, StreamError } from "../error.js";
+import * as Cluster from "./cluster.js";
+import * as Message from "./message.js";
+import * as Namespace from "./namespace.js";
+import { Parameters } from "./parameters.js";
+import { Version } from "./version.js";
+// In draft-14, ANNOUNCE is renamed to PUBLISH_NAMESPACE
+export class PublishNamespace {
+    static id = 0x06;
+    requestId;
+    trackNamespace;
+    /** The MoQ Cluster parameters (see {@link Cluster}). Set on a session that negotiated
+     * the extension and `undefined` on one that did not, which is what decides whether they
+     * appear on the wire at all. */
+    cluster;
+    constructor({ requestId, trackNamespace, cluster, }) {
+        this.requestId = requestId;
+        this.trackNamespace = trackNamespace;
+        this.cluster = cluster;
+    }
+    async #encode(w, version) {
+        await w.u62(this.requestId);
+        if (version === Version.DRAFT_17) {
+            await w.u62(0n); // required_request_id_delta: only 0 supported until stream-per-request
+        }
+        await Namespace.encode(w, this.trackNamespace);
+        const params = this.cluster ? Cluster.intoParams(this.cluster) : new Parameters();
+        await params.encode(w, version);
+    }
+    async encode(w, version) {
+        return Message.encode(w, (wr) => this.#encode(wr, version));
+    }
+    /**
+     * Decode the message, expecting the cluster parameters when the session negotiated the
+     * extension.
+     *
+     * The negotiation is session state rather than anything in the message, so the caller
+     * supplies it. A negotiated session that omits HOP_PATH is a protocol violation, which
+     * surfaces here as a throw.
+     */
+    static async decode(r, version, negotiated = false) {
+        return Message.decode(r, (rd) => PublishNamespace.#decode(rd, version, negotiated));
+    }
+    static async #decode(r, version, negotiated) {
+        const requestId = await r.u62();
+        if (version === Version.DRAFT_17) {
+            await r.u62(); // required_request_id_delta
+        }
+        const trackNamespace = await Namespace.decode(r);
+        if (negotiated) {
+            const cluster = await Cluster.decodeParams(r, version);
+            return new PublishNamespace({ requestId, trackNamespace, cluster });
+        }
+        await Parameters.decode(r, version); // ignore parameters
+        return new PublishNamespace({ requestId, trackNamespace });
+    }
+}
+/**
+ * REQUEST_UPDATE (0x02) on a PUBLISH_NAMESPACE stream: the cluster parameters that
+ * changed (draft-lcurley-moq-cluster, Updating an Advertisement).
+ *
+ * Draft-17+ only: the extension negotiates on nothing earlier. The publisher sends one when
+ * a forwarded route's price or hop chain moves behind the same original publisher.
+ */
+export class PublishNamespaceUpdate {
+    static id = 0x02;
+    /** The update's own Request ID; every REQUEST_UPDATE consumes one. */
+    requestId;
+    update;
+    constructor({ requestId, update }) {
+        this.requestId = requestId;
+        this.update = update;
+    }
+    async #encode(w, version) {
+        PublishNamespaceUpdate.#modern(version);
+        await w.u62(this.requestId);
+        if (version === Version.DRAFT_17) {
+            await w.u62(0n); // required_request_id_delta (draft-17 only, removed in draft-18 per #1615)
+        }
+        await Cluster.updateIntoParams(this.update).encode(w, version);
+    }
+    async encode(w, version) {
+        return Message.encode(w, (wr) => this.#encode(wr, version));
+    }
+    /**
+     * Decode the message. A truncated or trailing body, a draft with no such message, or a
+     * malformed parameter block surfaces as a {@link ProtocolViolation}, which the session
+     * dispatch closes over. A stream reset or session ending remains transport-local.
+     */
+    static async decode(r, version) {
+        try {
+            return await Message.decode(r, (rd) => PublishNamespaceUpdate.#decode(rd, version));
+        }
+        catch (err) {
+            if (err instanceof ProtocolViolation || err instanceof SessionError || err instanceof StreamError)
+                throw err;
+            if (typeof err === "object" && err !== null) {
+                const source = err.source;
+                if (source === "session" || source === "stream")
+                    throw err;
+            }
+            throw new ProtocolViolation(reason(err), { cause: err });
+        }
+    }
+    static #modern(version) {
+        if (version === Version.DRAFT_14 || version === Version.DRAFT_15 || version === Version.DRAFT_16) {
+            throw new Error("REQUEST_UPDATE on PUBLISH_NAMESPACE requires draft-17+");
+        }
+    }
+    static async #decode(r, version) {
+        PublishNamespaceUpdate.#modern(version);
+        const requestId = await r.u62();
+        if (version === Version.DRAFT_17) {
+            await r.u62(); // required_request_id_delta (draft-17 only, removed in draft-18 per #1615)
+        }
+        const params = await Parameters.decode(r, version);
+        return new PublishNamespaceUpdate({ requestId, update: Cluster.updateFromParams(params) });
+    }
+}
+export class PublishNamespaceOk {
+    static id = 0x07;
+    requestId;
+    constructor({ requestId }) {
+        this.requestId = requestId;
+    }
+    async #encode(w) {
+        await w.u62(this.requestId);
+    }
+    async encode(w, _version) {
+        return Message.encode(w, this.#encode.bind(this));
+    }
+    static async decode(r, _version) {
+        return Message.decode(r, PublishNamespaceOk.#decode);
+    }
+    static async #decode(r) {
+        const requestId = await r.u62();
+        return new PublishNamespaceOk({ requestId });
+    }
+}
+export class PublishNamespaceError {
+    static id = 0x08;
+    requestId;
+    errorCode;
+    reasonPhrase;
+    constructor({ requestId, errorCode, reasonPhrase, }) {
+        this.requestId = requestId;
+        this.errorCode = errorCode;
+        this.reasonPhrase = reasonPhrase;
+    }
+    async #encode(w) {
+        await w.u62(this.requestId);
+        await w.u62(BigInt(this.errorCode));
+        await w.string(this.reasonPhrase);
+    }
+    async encode(w, _version) {
+        return Message.encode(w, this.#encode.bind(this));
+    }
+    static async decode(r, _version) {
+        return Message.decode(r, PublishNamespaceError.#decode);
+    }
+    static async #decode(r) {
+        const requestId = await r.u62();
+        const errorCode = Number(await r.u62());
+        const reasonPhrase = await r.string();
+        return new PublishNamespaceError({ requestId, errorCode, reasonPhrase });
+    }
+}
+// Removed in d17
+export class PublishNamespaceCancel {
+    static id = 0x0c;
+    trackNamespace;
+    requestId; // v16: uses request_id instead of track_namespace
+    errorCode;
+    reasonPhrase;
+    constructor({ trackNamespace = "", errorCode = 0, reasonPhrase = "", requestId = 0n, } = {}) {
+        this.trackNamespace = trackNamespace;
+        this.requestId = requestId;
+        this.errorCode = errorCode;
+        this.reasonPhrase = reasonPhrase;
+    }
+    async #encode(w, version) {
+        if (version !== Version.DRAFT_14 && version !== Version.DRAFT_15 && version !== Version.DRAFT_16) {
+            throw new Error("PublishNamespaceCancel removed in draft-17+");
+        }
+        if (version === Version.DRAFT_16) {
+            await w.u62(this.requestId);
+        }
+        else {
+            await Namespace.encode(w, this.trackNamespace);
+        }
+        await w.u62(BigInt(this.errorCode));
+        await w.string(this.reasonPhrase);
+    }
+    async encode(w, version) {
+        return Message.encode(w, (wr) => this.#encode(wr, version));
+    }
+    static async decode(r, version) {
+        return Message.decode(r, (rd) => PublishNamespaceCancel.#decode(rd, version));
+    }
+    static async #decode(r, version) {
+        if (version !== Version.DRAFT_14 && version !== Version.DRAFT_15 && version !== Version.DRAFT_16) {
+            throw new Error("PublishNamespaceCancel removed in draft-17+");
+        }
+        let trackNamespace = "";
+        let requestId = 0n;
+        if (version === Version.DRAFT_16) {
+            requestId = await r.u62();
+        }
+        else {
+            trackNamespace = await Namespace.decode(r);
+        }
+        const errorCode = Number(await r.u62());
+        const reasonPhrase = await r.string();
+        return new PublishNamespaceCancel({ trackNamespace, errorCode, reasonPhrase, requestId });
+    }
+}
+// In draft-14, UNANNOUNCE is renamed to PUBLISH_NAMESPACE_DONE
+// In draft-16, uses request_id instead of track_namespace
+// Removed in d17
+export class PublishNamespaceDone {
+    static id = 0x09;
+    trackNamespace;
+    requestId; // v16: uses request_id instead of track_namespace
+    constructor({ trackNamespace = "", requestId = 0n, } = {}) {
+        this.trackNamespace = trackNamespace;
+        this.requestId = requestId;
+    }
+    async #encode(w, version) {
+        if (version !== Version.DRAFT_14 && version !== Version.DRAFT_15 && version !== Version.DRAFT_16) {
+            throw new Error("PublishNamespaceDone removed in draft-17+");
+        }
+        if (version === Version.DRAFT_16) {
+            await w.u62(this.requestId);
+        }
+        else {
+            await Namespace.encode(w, this.trackNamespace);
+        }
+    }
+    async encode(w, version) {
+        return Message.encode(w, (wr) => this.#encode(wr, version));
+    }
+    static async decode(r, version) {
+        return Message.decode(r, (rd) => PublishNamespaceDone.#decode(rd, version));
+    }
+    static async #decode(r, version) {
+        if (version !== Version.DRAFT_14 && version !== Version.DRAFT_15 && version !== Version.DRAFT_16) {
+            throw new Error("PublishNamespaceDone removed in draft-17+");
+        }
+        if (version === Version.DRAFT_16) {
+            const requestId = await r.u62();
+            return new PublishNamespaceDone({ requestId });
+        }
+        const trackNamespace = await Namespace.decode(r);
+        return new PublishNamespaceDone({ trackNamespace });
+    }
+}
+//# sourceMappingURL=publish_namespace.js.map

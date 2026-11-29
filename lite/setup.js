@@ -1,0 +1,229 @@
+/**
+ * The lite-05+ SETUP message: each endpoint advertises its capabilities once, as the
+ * sole message on a unidirectional Setup Stream ({@link DataType.Setup}), then closes it.
+ *
+ * @module
+ */
+import { HopSchema } from "../hop.js";
+import { encodeVarint, Reader } from "../stream.js";
+import { decodeUtf8 } from "../util/utf8.js";
+import * as Message from "./message.js";
+import { hasSetupStream } from "./version.js";
+/** Setup Parameter id for the Probe capability level. */
+const PARAM_PROBE = 0x1n;
+/** Setup Parameter id for the request Path (client-only, URI-less transports). */
+const PARAM_PATH = 0x2n;
+/** Setup Parameter id for the client's intended {@link Role} (client-only). */
+const PARAM_ROLE = 0x3n;
+/** Setup Parameter id for the endpoint's Hop ID. */
+const PARAM_HOP = 0x5n;
+/** Cap on the number of parameters in a bag, matching the Rust decoder. */
+const MAX_PARAMS = 64;
+/** SETUP only carries negotiation parameters, so it gets a far smaller cap than other messages. */
+const MAX_SETUP_SIZE = 64 * 1024;
+/**
+ * The probe capability an endpoint advertises in SETUP.
+ *
+ * Monotonic: a higher level implies every lower one. An unknown (future) value
+ * decodes as the highest level we understand, so a peer that gains a new level is
+ * treated as at least {@link ProbeLevel.Increase}.
+ */
+export const ProbeLevel = {
+    /** No probing. Equivalent to omitting the parameter. */
+    None: 0,
+    /** The publisher can measure and periodically report its estimated bitrate. */
+    Report: 1,
+    /** The publisher can additionally pad the connection (or send redundant data). */
+    Increase: 2,
+};
+/** Map a wire value to a level, saturating unknown values to {@link ProbeLevel.Increase}. */
+function probeFromCode(code) {
+    switch (code) {
+        case 0n:
+            return ProbeLevel.None;
+        case 1n:
+            return ProbeLevel.Report;
+        default:
+            return ProbeLevel.Increase;
+    }
+}
+/**
+ * The direction a client intends to use the session for.
+ *
+ * A client advertises this in its SETUP so the server can reject a token that lacks the
+ * matching scope during the handshake, instead of accepting a session that then silently
+ * carries no media (a subscribe-only token used to publish, or vice versa). It only ever
+ * narrows what the server grants, so it is not a security boundary: the server still
+ * enforces the token's scope regardless.
+ */
+export const Role = {
+    /** The client may do either, or declined to say. Equivalent to omitting the parameter. */
+    Both: 0,
+    /** The client will publish tracks (ingest); the server must consume. */
+    Publisher: 1,
+    /** The client will subscribe to tracks (egress); the server must publish. */
+    Subscriber: 2,
+};
+/**
+ * Map a wire value to a role, falling back to {@link Role.Both}.
+ *
+ * The draft requires a receiver that does not recognize the value to treat it as `Both`,
+ * so a newer client can't break an older server: it just loses the early reject and defers
+ * to the token's scope.
+ */
+function roleFromCode(code) {
+    switch (code) {
+        case 1n:
+            return Role.Publisher;
+        case 2n:
+            return Role.Subscriber;
+        default:
+            return Role.Both;
+    }
+}
+/**
+ * A bag of `id -> raw bytes` parameters, the body shared by SETUP. Encoded as a varint
+ * count followed by `id, length, value` triples; duplicate ids are rejected on decode.
+ */
+class Parameters {
+    #entries = new Map();
+    /** Set a parameter to a raw byte value, replacing any existing entry. */
+    setBytes(id, value) {
+        this.#entries.set(id, value);
+    }
+    /** Return a parameter's raw byte value, if present. */
+    getBytes(id) {
+        return this.#entries.get(id);
+    }
+    /** Set a parameter to a varint value in `version`'s encoding, replacing any existing entry. */
+    setVarint(id, value, version) {
+        this.#entries.set(id, encodeVarint(value, version));
+    }
+    /** Decode a parameter as a single varint in `version`'s encoding, if present. Throws if trailing bytes remain. */
+    async getVarint(id, version) {
+        const bytes = this.#entries.get(id);
+        if (bytes === undefined)
+            return undefined;
+        const r = new Reader(undefined, bytes, version);
+        const value = await r.u62();
+        if (!(await r.done())) {
+            throw new Error("trailing bytes after varint parameter");
+        }
+        return value;
+    }
+    async encode(w) {
+        if (this.#entries.size > MAX_PARAMS) {
+            throw new Error("too many parameters");
+        }
+        await w.u53(this.#entries.size);
+        for (const [id, value] of this.#entries) {
+            await w.u62(id);
+            await w.u53(value.byteLength);
+            await w.write(value);
+        }
+    }
+    static async decode(r) {
+        const params = new Parameters();
+        const count = await r.u53();
+        if (count > MAX_PARAMS) {
+            throw new Error("too many parameters");
+        }
+        for (let i = 0; i < count; i++) {
+            const id = await r.u62();
+            if (params.#entries.has(id)) {
+                throw new Error(`duplicate parameter id: ${id.toString()}`);
+            }
+            const size = await r.u53();
+            const value = await r.read(size);
+            params.#entries.set(id, value);
+        }
+        return params;
+    }
+}
+/**
+ * The SETUP message, sent once per endpoint on the unidirectional Setup Stream.
+ *
+ * lite-05+ only. The two endpoints' SETUP messages are independent: neither side
+ * blocks on the peer's before opening other streams, but a stream whose encoding
+ * depends on a negotiated capability (e.g. PROBE) must wait for it.
+ */
+export class Setup {
+    /** The probe capability this endpoint supports. {@link ProbeLevel.None} when absent. */
+    probe;
+    /**
+     * The request path, for transports that carry no request URI (native QUIC, qmux over
+     * TCP/TLS, unix sockets), with `?` and the URI query appended when there is one. Sent
+     * only by the client; a server never sends one and a relay never forwards it.
+     * `undefined` on URI-carrying bindings such as WebTransport, where sending one is a
+     * protocol violation. An empty string means the same as `undefined`.
+     */
+    path;
+    /**
+     * The client's intended {@link Role}. `Both` is sent as the absence of the parameter, so
+     * a client that never sets it decodes back to `Both`. Sent only by the client; a server
+     * never sends one and a relay never forwards it.
+     */
+    role;
+    /**
+     * This endpoint's Hop ID. The peer uses it to filter announcements and
+     * subscriptions whose route flows through this endpoint (lite-06 removed the
+     * per-stream `exclude_hop` in its favor). `undefined` when the endpoint declares
+     * no identity; a wire value of 0 decodes the same way.
+     */
+    hop;
+    constructor({ probe, path, role, hop } = {}) {
+        this.probe = probe ?? ProbeLevel.None;
+        this.path = path;
+        this.role = role ?? Role.Both;
+        this.hop = hop;
+    }
+    static #guard(version) {
+        if (!hasSetupStream(version)) {
+            throw new Error("setup stream not supported for this version");
+        }
+    }
+    async #encode(w, version) {
+        const params = new Parameters();
+        // None is the wire default, so omit it to keep the message empty when nothing is set.
+        if (this.probe !== ProbeLevel.None) {
+            params.setVarint(PARAM_PROBE, this.probe, version);
+        }
+        if (this.path !== undefined) {
+            params.setBytes(PARAM_PATH, new TextEncoder().encode(this.path));
+        }
+        // Both is the wire default, sent as the absence of the parameter.
+        if (this.role !== Role.Both) {
+            params.setVarint(PARAM_ROLE, this.role, version);
+        }
+        if (this.hop !== undefined && this.hop !== 0n) {
+            params.setVarint(PARAM_HOP, this.hop, version);
+        }
+        await params.encode(w);
+    }
+    static async #decode(r, version) {
+        const params = await Parameters.decode(r);
+        const probeCode = await params.getVarint(PARAM_PROBE, version);
+        const probe = probeCode === undefined ? ProbeLevel.None : probeFromCode(probeCode);
+        // An empty path is valid and means the same as omitting the parameter, so a
+        // client that wants the root doesn't have to special-case it.
+        const pathBytes = params.getBytes(PARAM_PATH);
+        const path = pathBytes === undefined ? undefined : decodeUtf8(pathBytes);
+        const roleCode = await params.getVarint(PARAM_ROLE, version);
+        const role = roleCode === undefined ? Role.Both : roleFromCode(roleCode);
+        // 0 carries no identity (it cannot be excluded), so it decodes as absent.
+        const hopRaw = await params.getVarint(PARAM_HOP, version);
+        const hop = hopRaw === undefined || hopRaw === 0n ? undefined : HopSchema.parse(hopRaw);
+        return new Setup({ probe, path, role, hop });
+    }
+    /** Encode the SETUP message with its size prefix. Throws on pre-lite-05 versions. */
+    async encode(w, version) {
+        Setup.#guard(version);
+        return Message.encode(w, (w) => this.#encode(w, version), MAX_SETUP_SIZE);
+    }
+    /** Decode a SETUP message with its size prefix. Throws on pre-lite-05 versions. */
+    static async decode(r, version) {
+        Setup.#guard(version);
+        return Message.decode(r, (r) => Setup.#decode(r, version), MAX_SETUP_SIZE);
+    }
+}
+//# sourceMappingURL=setup.js.map

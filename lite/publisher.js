@@ -1,0 +1,1051 @@
+import { race, Signal } from "@moq/signals";
+import { error, NotFound, reason, StreamCode, StreamError } from "../error.js";
+import { Cost, routesEqual } from "../hop.js";
+import { hiddenBelow, hooks, presented } from "../internal.js";
+import { Writer } from "../stream.js";
+import { Milli, Timescale } from "../time.js";
+import { wireOf } from "../wire.js";
+import { AnnounceInit, AnnounceOk, encodeAnnounceBroadcast } from "./announce.js";
+import { Datagram as DatagramMessage } from "./datagram.js";
+import * as DatagramStream from "./datagram_stream.js";
+import { Group as GroupMessage } from "./group.js";
+import { Priority, sendOrder } from "./priority.js";
+import { Probe } from "./probe.js";
+import { encodeSubscribeResponse, exclusiveGroupEnd, SubscribeEnd, SubscribeOk, SubscribeStart, SubscribeUpdate, } from "./subscribe.js";
+import { TrackInfo as TrackInfoMessage } from "./track.js";
+import { hasAnnounceId, hasAnnounceOk, hasDatagrams, hasProbeRtt, hasRouteCost, hasStreamCount, resolvesStart, Version, } from "./version.js";
+const PROBE_INTERVAL = 100; // ms
+const PROBE_MAX_AGE = 10_000; // ms
+const PROBE_MAX_DELTA = 0.25;
+const PROBE_RTT_DELTA = 0.25;
+/** Map a signed delta to an unsigned zigzag varint value (mirrors Rust `VarInt::from_zigzag`). */
+function zigzag(delta) {
+    return delta >= 0n ? delta << 1n : (-delta << 1n) - 1n;
+}
+// The TRACK stream, implicit SUBSCRIBE acceptance, and SUBSCRIBE_START/END are
+// all lite-05+.
+function supportsTrackStream(version) {
+    switch (version) {
+        case Version.DRAFT_01:
+        case Version.DRAFT_02:
+        case Version.DRAFT_03:
+        case Version.DRAFT_04:
+            return false;
+        default:
+            return true;
+    }
+}
+/**
+ * The frames of `sequence` a subscription asked for, as a start index and an inclusive end.
+ *
+ * The frame bounds qualify the start and end group only; every other group is served whole.
+ * Which groups are served at all is the subscriber's read cursor (`replaceGroups`),
+ * applied when a group is popped rather than re-checked here.
+ *
+ * The serving loop calls this synchronously after the pop, before any SUBSCRIBE_UPDATE can
+ * change `bounds`. Nothing downstream trims the frame range: it is a wire request,
+ * deliberately decoupled from the receiver's local read cursor.
+ */
+function frameRange(bounds, sequence) {
+    return {
+        start: bounds.startGroup === sequence ? bounds.startFrame : 0,
+        end: bounds.endGroup === sequence ? bounds.endFrame : undefined,
+    };
+}
+/**
+ * The subscribe stream's control half, decoded ahead of the serving loop.
+ *
+ * Decoding runs on its own and publishes each full subscription update immediately, so a
+ * blocked response write cannot delay re-ranking streams already in flight. It separately
+ * stores only the latest range state for the serving loop, which owns the local track cursor
+ * and frame bounds. That keeps a group pop and its frame-range snapshot one indivisible step.
+ *
+ * Reading ahead makes control-first ordering hold for a burst. Coalescing bounds memory while
+ * preserving the newest state decoded before the next group pop. The Rust publisher gets the
+ * same ordering from `poll_decode_maybe`, which decodes straight out of the reader's buffer;
+ * nothing here can decode synchronously, so it reads ahead instead.
+ */
+class SubscriptionControls {
+    #writer;
+    #update;
+    // Sticky, first one wins: null once the stream is over, an Error once it failed.
+    #end;
+    #ended;
+    #resolveEnd;
+    #changed = new Signal(0);
+    /** Settles once decoding stops, so teardown can wait for it rather than leaving it running. */
+    decoding;
+    constructor({ reader, writer, version, apply }) {
+        this.#writer = writer;
+        this.#ended = new Promise((resolve) => {
+            this.#resolveEnd = resolve;
+        });
+        this.decoding = this.#decode(reader, version, apply);
+        // Our own half going away ends the loop too, and has to reach it the same way: the
+        // loop looks at nothing else.
+        void writer.closed.then(() => this.#finish(null), (err) => this.#finish(error(err)));
+    }
+    /** The next control to apply, or undefined while the peer is quiet. */
+    take() {
+        const update = this.#update;
+        this.#update = undefined;
+        // An update decoded before the stream ended still applies before the sticky end.
+        if (update)
+            return { kind: "update", update };
+        if (this.#end === undefined)
+            return undefined;
+        return this.#end === null ? { kind: "done" } : { kind: "error", error: this.#end };
+    }
+    /** Calls `fn` once {@link take} may answer differently. */
+    changed(fn) {
+        return this.#changed.changed(fn);
+    }
+    /** Returns false when peer departure supersedes a blocked response write. */
+    async response(pending) {
+        // `#ended` lives as long as the stream, so it is raced as-is rather than mapped per call.
+        const result = await race([
+            pending.then(() => ({ kind: "sent" }), (err) => ({ kind: "error", error: error(err) })),
+            this.#ended,
+        ]);
+        if (result !== null && !(result instanceof Error)) {
+            if (result.kind === "sent")
+                return true;
+            throw result.error;
+        }
+        // The race leaves the blocked encode running, so reset the writable half too.
+        this.#writer.reset(result ?? new StreamError(StreamCode.Cancel, { message: "cancel" }));
+        if (result)
+            throw result;
+        return false;
+    }
+    /** Settles once the stream is over: `null` when it ended cleanly, or the failure. */
+    get ended() {
+        return this.#ended;
+    }
+    #finish(end) {
+        if (this.#end !== undefined)
+            return;
+        this.#end = end;
+        this.#resolveEnd(end);
+        this.#changed.update((value) => value + 1);
+    }
+    async #decode(reader, version, apply) {
+        try {
+            while (this.#end === undefined) {
+                const update = await SubscribeUpdate.decodeMaybe(reader, version);
+                if (!update)
+                    break;
+                apply(update);
+                this.#update = update;
+                this.#changed.update((value) => value + 1);
+            }
+        }
+        catch (err) {
+            this.#finish(error(err));
+            return;
+        }
+        this.#finish(null);
+    }
+}
+// A microtask is too short: decoding one framed update crosses several awaits, each of which
+// can requeue behind the serving continuation. A task boundary lets the decoder finish whatever
+// the transport already delivered before the next group pop. Updates are rare, so groups do not
+// pay this scheduling cost on the normal path.
+const yieldToControls = () => new Promise((resolve) => setTimeout(resolve, 0));
+// Register both readiness sources in the same turn after the caller observed neither ready.
+// The winner disposes both registrations, so an idle subscription accumulates nothing no
+// matter how many times it wakes.
+function waitForSubscription(controls, subscriber) {
+    return new Promise((resolve) => {
+        let settled = false;
+        const dispose = [];
+        const wake = () => {
+            if (settled)
+                return;
+            settled = true;
+            for (const close of dispose)
+                close();
+            resolve();
+        };
+        dispose.push(controls.changed(wake), hooks.groupChanged(subscriber, wake));
+    });
+}
+/**
+ * The budget to serve a peer with, given what its wire could tell us.
+ *
+ * A version without the field decodes as `0`, which is indistinguishable from a peer
+ * genuinely asking for the live edge. Serving that as real time would discard backlog
+ * a legacy subscriber never declined, so fall back to a window wide enough not to drop
+ * and leave enforcement to the receiver, as the IETF path does for the same reason.
+ */
+function servingMaxAge(version, requested) {
+    return carriesMaxAge(version) ? (requested ?? 0) : Number.MAX_SAFE_INTEGER;
+}
+/** Whether this version's SUBSCRIBE carries Subscriber Max Age at all. */
+function carriesMaxAge(version) {
+    return version !== Version.DRAFT_01 && version !== Version.DRAFT_02;
+}
+/**
+ * Position a subscription's read cursor for the wire serving it.
+ *
+ * On lite-06 there is nothing to do: the cursor is floored at the group the subscription
+ * named (or 0), and its Max Age decides what above the floor is worth delivering.
+ *
+ * Pre-06 wires are the exception: their drafts define an absent `Group Start` as the
+ * latest group, so say so explicitly rather than letting the budget reach back. Lite-03/04/05
+ * carry a Max Age, but there it is a staleness tolerance only; lite-01/02 additionally get
+ * an unbounded budget so nothing is dropped under them (see {@link servingMaxAge}), which
+ * must not read as a request to replay the whole cache on join.
+ */
+function positionCursor(track, version, startGroup) {
+    if (resolvesStart(version) || startGroup !== undefined)
+        return;
+    const latest = track.latest();
+    if (latest !== undefined)
+        hooks.replaceGroups(track, { start: { included: latest } });
+}
+/**
+ * Handles publishing broadcasts and managing their lifecycle.
+ *
+ * @internal
+ */
+export class Publisher {
+    // The version of the connection.
+    version;
+    // Per-connection origin appended to outbound Announce hops, so the peer
+    // can detect loops and prefer shorter paths. Created by Connection and
+    // shared with Subscriber, which can optionally use it to filter out its
+    // own announcements.
+    hop;
+    #quic;
+    // The one writer for the outbound datagram stream (getWriter locks it), acquired once at
+    // construction when this version + transport carry datagrams, released in close(). Its
+    // presence is the gate: undefined means datagrams aren't served on this connection. All
+    // subscriptions share it, since a second getWriter on the same stream would throw.
+    #datagramWriter;
+    // Originated advertisements this session forwards.
+    #advertised;
+    #publish;
+    // TRACK_INFO is immutable per track, so resolve it from the application once
+    // (via a throwaway subscribe whose info() resolves when the app calls accept)
+    // and reuse it for every later TRACK request of the same track. Keyed by the
+    // routing front rather than the path: immutability holds for one broadcast, and a
+    // republish puts a different one on the path, so its entries must not be reused.
+    // A rejected lookup is evicted so a retry can re-probe.
+    #trackInfo = new WeakMap();
+    /**
+     * Creates a new Publisher instance.
+     * @param quic - The WebTransport session to use
+     * @param version - Negotiated protocol version
+     * @param origin - Hop id shared with the Subscriber
+     * @param publish - The origin whose broadcasts this session serves; omit to publish nothing
+     *
+     * @internal
+     */
+    constructor(quic, version, hop, publish) {
+        this.#quic = quic;
+        this.version = version;
+        this.hop = hop;
+        const origin = publish && wireOf(publish);
+        this.#advertised = origin?.advertised ?? new Signal(new Map());
+        this.#publish = publish;
+        // Grab the datagram writer up front when the transport carries datagrams (no group
+        // fallback, so it stays undefined otherwise). One writer for all subscriptions.
+        if (hasDatagrams(version)) {
+            this.#datagramWriter = DatagramStream.datagramWriter(quic);
+        }
+    }
+    /**
+     * Handles an announce interest message.
+     * @param msg - The announce interest message
+     * @param stream - The stream to write announcements to
+     *
+     * @internal
+     */
+    async runAnnounce(msg, stream) {
+        console.debug(`announce: prefix=${msg.prefix}`);
+        // Keyed by suffix, valued by identity plus route, so a republish diffs as
+        // ended-then-active and a re-price as a restart.
+        let active = new Map();
+        // Lite06+: announce ids. Every active we send implicitly assigns the next
+        // per-stream ordinal; ended/restart reference the id instead of repeating the path.
+        let nextAnnounceId = 0n;
+        const announceIds = new Map();
+        const wireHops = (route) => {
+            if (hasAnnounceOk(this.version))
+                return route.hops;
+            return [...route.hops, this.hop];
+        };
+        // What the peer decodes for a route: pre-lite-06 wires carry no cost, so a re-price
+        // there must not restart.
+        const onWire = (route) => (hasRouteCost(this.version) ? route : { ...route, cost: Cost.zero });
+        const announce = async (suffix, route) => {
+            console.debug(`announce: broadcast=${suffix} active=true`);
+            if (hasAnnounceId(this.version))
+                announceIds.set(suffix, nextAnnounceId++);
+            await encodeAnnounceBroadcast(stream.writer, { status: "active", suffix, hops: wireHops(route), cost: route.cost }, this.version);
+        };
+        const restart = async (suffix, route) => {
+            if (!hasAnnounceId(this.version)) {
+                await retract(suffix);
+                await announce(suffix, route);
+                return;
+            }
+            const id = announceIds.get(suffix);
+            if (id === undefined) {
+                await announce(suffix, route);
+                return;
+            }
+            console.debug(`announce: broadcast=${suffix} restart=true`);
+            await encodeAnnounceBroadcast(stream.writer, { status: "restart", id, hops: wireHops(route), cost: route.cost }, this.version);
+        };
+        // Lite06+ retracts by announce id; older versions repeat the path (ended announces
+        // don't need hops).
+        const retract = async (suffix) => {
+            console.debug(`announce: broadcast=${suffix} active=false`);
+            if (!hasAnnounceId(this.version)) {
+                await encodeAnnounceBroadcast(stream.writer, { status: "ended", suffix }, this.version);
+                return;
+            }
+            const id = announceIds.get(suffix);
+            announceIds.delete(suffix);
+            if (id === undefined)
+                return; // never announced
+            await encodeAnnounceBroadcast(stream.writer, { status: "endedId", id }, this.version);
+        };
+        // Subscribe BEFORE writing anything: every encode below awaits the wire, and a publish
+        // landing in that window only notifies the listeners already registered. One created
+        // afterwards would sleep through it, leaving the change unannounced until something
+        // unrelated moved.
+        // TODO Make a better helper within Signals.
+        let dispose;
+        let changed = new Promise((resolve) => {
+            dispose = this.#advertised.changed(resolve);
+        });
+        // A hidden route stays off the wire unless the request opted in.
+        const carries = (covered) => msg.hidden || !hiddenBelow(msg.prefix, covered);
+        try {
+            const initial = this.#advertised.peek();
+            if (!initial)
+                return; // closed
+            for (const [name, snap] of presented(msg.prefix, initial, carries)) {
+                active.set(name, snap);
+            }
+            switch (this.version) {
+                case Version.DRAFT_01:
+                case Version.DRAFT_02: {
+                    for (const suffix of active.keys()) {
+                        console.debug(`announce: broadcast=${suffix} active=true`);
+                    }
+                    const init = new AnnounceInit([...active.keys()]);
+                    await init.encode(stream.writer, this.version);
+                    break;
+                }
+                default: {
+                    if (!hasAnnounceOk(this.version)) {
+                        for (const [suffix, snap] of active) {
+                            await announce(suffix, snap.route);
+                        }
+                        break;
+                    }
+                    const ok = new AnnounceOk(this.hop, active.size);
+                    await ok.encode(stream.writer, this.version);
+                    for (const [suffix, snap] of active) {
+                        await announce(suffix, snap.route);
+                    }
+                    break;
+                }
+            }
+            for (;;) {
+                const advertised = await race([changed, stream.reader.closed]);
+                dispose();
+                if (!advertised)
+                    break;
+                // Re-arm before reading, so an advertise that lands while we write is not lost.
+                changed = new Promise((resolve) => {
+                    dispose = this.#advertised.changed(resolve);
+                });
+                const latest = this.#advertised.peek();
+                if (!latest)
+                    break;
+                const updated = new Map();
+                for (const [name, snap] of presented(msg.prefix, latest, carries)) {
+                    updated.set(name, snap);
+                }
+                for (const [suffix, snap] of active) {
+                    const cur = updated.get(suffix);
+                    if (!cur || cur.identity !== snap.identity)
+                        await retract(suffix);
+                }
+                for (const [suffix, snap] of updated) {
+                    const prev = active.get(suffix);
+                    if (!prev || prev.identity !== snap.identity) {
+                        await announce(suffix, snap.route);
+                    }
+                    else if (!routesEqual(onWire(prev.route), onWire(snap.route))) {
+                        await restart(suffix, snap.route);
+                    }
+                }
+                active = updated;
+            }
+        }
+        finally {
+            dispose();
+        }
+    }
+    /**
+     * Handles a subscribe message.
+     * @param msg - The subscribe message
+     * @param stream - The stream to write track data to
+     *
+     * @internal
+     */
+    async runSubscribe(msg, stream) {
+        let front;
+        try {
+            front =
+                this.#publish &&
+                    (wireOf(this.#publish).local(msg.broadcast) ?? (await wireOf(this.#publish).demand(msg.broadcast)));
+        }
+        catch (err) {
+            stream.writer.reset(error(err));
+            return;
+        }
+        if (!front) {
+            console.debug(`publish unknown: broadcast=${msg.broadcast}`);
+            stream.writer.reset(new NotFound(`broadcast ${msg.broadcast}`));
+            return;
+        }
+        const endGroup = exclusiveGroupEnd(msg.endGroup);
+        const track = wireOf(front).subscribe(msg.track, {
+            priority: msg.priority,
+            maxAge: Milli(servingMaxAge(this.version, msg.maxAge)),
+            groups: {
+                start: msg.startGroup === undefined ? undefined : { included: msg.startGroup },
+                end: endGroup === undefined ? undefined : { excluded: endGroup },
+            },
+        });
+        positionCursor(track, this.version, msg.startGroup);
+        hooks.replaceGroups(track, { end: endGroup === undefined ? undefined : { excluded: endGroup } });
+        // The best-effort datagram loop, started once serving begins. It parks when the
+        // track finishes (recvDatagram returns undefined), so #runTrack alone ends the
+        // subscription; awaited during teardown so it doesn't outlive the subscription.
+        let datagrams = Promise.resolve();
+        let controls;
+        try {
+            let timescale = Timescale.MILLI;
+            if (supportsTrackStream(this.version)) {
+                // Lite-05+ accepts implicitly: no SUBSCRIBE_OK (the immutable
+                // properties live in TRACK_INFO), and the resolved range arrives as
+                // SUBSCRIBE_START / SUBSCRIBE_END emitted from #runTrack.
+                //
+                // The timescale is an immutable property, so serving MUST use exactly
+                // what TRACK_INFO advertised. It comes from the producer's accept(), so
+                // they always agree. Awaiting info() also surfaces a rejected track
+                // (accept never called, track closed) as an error here, which resets the
+                // stream.
+                const info = await track.info();
+                timescale = info.timescale;
+            }
+            else {
+                // Older drafts acknowledge with SUBSCRIBE_OK and stream frames verbatim.
+                const ok = new SubscribeOk({
+                    priority: msg.priority,
+                    maxAge: msg.maxAge,
+                    startGroup: msg.startGroup,
+                    endGroup: msg.endGroup,
+                });
+                await encodeSubscribeResponse(stream.writer, { ok }, this.version);
+            }
+            console.debug(`publish ok: broadcast=${msg.broadcast} track=${track.name}`);
+            // Serve datagrams concurrently with groups whenever the transport carries them
+            // (the writer exists iff so). No group fallback: otherwise they simply aren't sent.
+            if (this.#datagramWriter) {
+                datagrams = this.#runDatagrams(msg.id, track, timescale);
+            }
+            controls = new SubscriptionControls({
+                reader: stream.reader,
+                writer: stream.writer,
+                version: this.version,
+                apply: (update) => {
+                    const end = exclusiveGroupEnd(update.endGroup);
+                    track.update({
+                        priority: update.priority,
+                        maxAge: Milli(servingMaxAge(this.version, update.maxAge)),
+                        groups: {
+                            start: update.startGroup === undefined ? undefined : { included: update.startGroup },
+                            end: end === undefined ? undefined : { excluded: end },
+                        },
+                    });
+                },
+            });
+            await this.#runTrack(track, stream.writer, controls, {
+                sub: msg.id,
+                broadcast: msg.broadcast,
+                timescale,
+                bounds: {
+                    startGroup: msg.startGroup,
+                    startFrame: msg.startFrame,
+                    endGroup: msg.endGroup,
+                    endFrame: msg.endFrame,
+                },
+            });
+            console.debug(`publish done: broadcast=${msg.broadcast} track=${track.name}`);
+            stream.close();
+            track.close();
+            // Closing the stream ends the decoder and track.close ends the datagram loop.
+            await Promise.all([datagrams, controls.decoding]);
+        }
+        catch (err) {
+            const e = error(err);
+            console.warn(`publish error: broadcast=${msg.broadcast} track=${track.name} error=${reason(e)}`);
+            track.close(e);
+            stream.abort(e);
+            await Promise.all([datagrams, controls?.decoding]);
+        }
+    }
+    /**
+     * Handles a FETCH stream by serving one group as bare frame records (lite-05+).
+     *
+     * @internal
+     */
+    async runFetch(msg, stream) {
+        if (!supportsTrackStream(this.version)) {
+            stream.writer.reset(new Error("fetch requires moq-lite-05 or newer"));
+            return;
+        }
+        let front;
+        try {
+            front =
+                this.#publish &&
+                    (wireOf(this.#publish).local(msg.broadcast) ?? (await wireOf(this.#publish).demand(msg.broadcast)));
+        }
+        catch (err) {
+            stream.writer.reset(error(err));
+            return;
+        }
+        if (!front) {
+            console.debug(`fetch unknown: broadcast=${msg.broadcast}`);
+            stream.writer.reset(new NotFound(`broadcast ${msg.broadcast}`));
+            return;
+        }
+        // The subscriber opened this stream, so its send order only ranked the request. Rank the
+        // response here, on the same scale as the group streams it competes with.
+        stream.writer.setPriority(sendOrder({ priority: msg.priority }));
+        let group;
+        try {
+            // The timescale is immutable, so serve exactly what TRACK_INFO advertised. Both
+            // come off the same front, so the metadata and the frames are one generation.
+            const info = await this.#resolveTrackInfo(front, msg.track);
+            group = await wireOf(front).fetchGroup(msg.track, msg.group, { priority: msg.priority });
+            await this.#runFetchGroup(group, stream.writer, {
+                timescale: Timescale(info.timescale),
+                start: msg.startFrame,
+                end: msg.endFrame,
+            });
+            console.debug(`fetch done: broadcast=${msg.broadcast} track=${msg.track} group=${msg.group}`);
+            stream.close();
+            group.close();
+        }
+        catch (err) {
+            const e = error(err);
+            console.warn(`fetch error: broadcast=${msg.broadcast} track=${msg.track} group=${msg.group} error=${reason(e)}`);
+            group?.close(e);
+            stream.abort(e);
+        }
+    }
+    /**
+     * Runs a track and sends its data to the stream.
+     * @param sub - The subscription ID
+     * @param broadcast - The broadcast name
+     * @param track - The track to run
+     * @param stream - The stream to write to
+     *
+     * @internal
+     */
+    async #runTrack(track, stream, controls, serving) {
+        const { sub, broadcast, timescale, bounds } = serving;
+        // Lite-05+ resolves the range on the subscribe stream: SUBSCRIBE_START once the
+        // first group is known, SUBSCRIBE_END when the track finishes.
+        const emitRange = supportsTrackStream(this.version);
+        let startSent = false;
+        let endSent = false;
+        // Lite-07+ counts the group streams in SUBSCRIBE_END, so it goes out only once every
+        // served group has opened its stream or given up, and a cap holding groups back
+        // delays it until they are released.
+        const countStreams = hasStreamCount(this.version);
+        let streams = 0;
+        const opening = new Set();
+        // The track's exclusive final boundary. A Rust subscriber feeds SUBSCRIBE_END
+        // straight into finish_at, so it must name the track's boundary (which counts
+        // datagram sequences too), not the delivered range: a subscription cap can hold
+        // produced groups back. The latest() fallback covers a subscription torn down
+        // before the producer declared it.
+        const boundary = () => track.final() ?? (track.latest() ?? -1) + 1;
+        // Before lite-07, SUBSCRIBE_END names that boundary, which a cap can hold groups back
+        // from, so it goes out as soon as the producer finishes and the subscription keeps
+        // serving whatever a later cap raise releases (see the Rust publisher's Recv::Boundary).
+        const sendEnd = async () => {
+            endSent = true;
+            if (!emitRange)
+                return true;
+            return controls.response((async () => {
+                // A group that gives up before its stream opens is never counted.
+                if (countStreams)
+                    while (opening.size > 0)
+                        await Promise.all(opening);
+                const end = new SubscribeEnd(boundary(), streams);
+                await encodeSubscribeResponse(stream, { end }, this.version);
+            })());
+        };
+        // One ranking for the whole subscription, shared by every group it serves.
+        const priority = new Priority(track);
+        // Every group this subscription started serving, until its stream finishes or resets.
+        const groups = new Set();
+        // Cancels groups still queued for a stream slot. Only the subscriber leaving counts:
+        // a track that ran out of groups still has to flush the ones already queued, and the
+        // caller FINs the subscribe stream to say so.
+        let finished = false;
+        let unsubscribe;
+        const unsubscribed = new Promise((resolve) => {
+            unsubscribe = resolve;
+        });
+        try {
+            for (;;) {
+                // Control before data, matching the Rust publisher: every control decoded while
+                // the loop was parked applies to the next pop, never to one already made. This
+                // drain is synchronous, so nothing the decoder holds can land between the pop
+                // below and its frame range.
+                const control = controls.take();
+                if (control) {
+                    switch (control.kind) {
+                        case "done":
+                            // The subscriber left. Its queued groups are pointless now, which
+                            // the finally below acts on since `finished` stays false.
+                            return;
+                        case "error":
+                            throw control.error;
+                        case "update": {
+                            const update = control.update;
+                            console.debug(`subscribe update: broadcast=${broadcast} track=${track.name}`);
+                            // `positionCursor` pins an unfloored pre-06 SUBSCRIBE to the latest
+                            // group, so an update that drops a named floor re-pins there too. On
+                            // an empty track the next group is the latest, whatever its sequence.
+                            const start = update.startGroup === undefined &&
+                                bounds.startGroup !== undefined &&
+                                !resolvesStart(this.version)
+                                ? (track.latest() ?? 0)
+                                : update.startGroup;
+                            hooks.replaceGroups(track, {
+                                start: start === undefined ? undefined : { included: start },
+                                end: update.endGroup === undefined ? undefined : { included: update.endGroup },
+                            });
+                            bounds.startGroup = update.startGroup;
+                            bounds.startFrame = update.startFrame;
+                            bounds.endGroup = update.endGroup;
+                            bounds.endFrame = update.endFrame;
+                            await yieldToControls();
+                            continue;
+                        }
+                    }
+                }
+                // Exactly-once arrival-order serving. This synchronous package-internal pop
+                // and frameRange call are the operation's linearization point.
+                const recv = hooks.tryRecvGroup(track);
+                switch (recv.kind) {
+                    case "error":
+                        throw recv.error;
+                    case "idle":
+                        // Before lite-07, an end declared ahead of the live edge goes out as
+                        // soon as it is known, while the remaining groups are still being
+                        // produced. The lite-07 count is not final until those groups open.
+                        if (!endSent && !countStreams && track.final() !== undefined) {
+                            if (!(await sendEnd()))
+                                return;
+                            continue;
+                        }
+                        await waitForSubscription(controls, track);
+                        continue;
+                    case "boundary":
+                        // The producer finished but is still holding groups above the cap.
+                        // Declare the boundary, then wait for an update to release them.
+                        if (!endSent && !countStreams) {
+                            if (!(await sendEnd()))
+                                return;
+                            continue;
+                        }
+                        await waitForSubscription(controls, track);
+                        continue;
+                    case "done": {
+                        if (!endSent) {
+                            if (!(await sendEnd()))
+                                return;
+                            continue;
+                        }
+                        // The FIN tells the subscriber every group is accounted for, so it waits
+                        // until each group stream finished or reset. The subscriber leaving
+                        // instead cancels whatever is still queued.
+                        const drained = Symbol("drained");
+                        const end = await Promise.race([Promise.all(groups).then(() => drained), controls.ended]);
+                        if (end instanceof Error)
+                            throw end;
+                        if (end !== drained)
+                            return;
+                        finished = true;
+                        return;
+                    }
+                }
+                const group = recv.group;
+                const range = frameRange(bounds, group.sequence);
+                if (emitRange && !startSent) {
+                    startSent = true;
+                    // SUBSCRIBE_START names the first group served now. A later group at or
+                    // above an explicit floor is still delivered, so the cursor stays put.
+                    // A pre-06 subscribe that named no group is the exception: an absent
+                    // Group Start is the latest group, and this sequence becomes the floor.
+                    // Lite-06 encodes a floor of group 0 as 0, so an omitted start is not pinned.
+                    if (bounds.startGroup === undefined && !resolvesStart(this.version)) {
+                        hooks.replaceGroups(track, {
+                            start: { included: group.sequence },
+                            end: bounds.endGroup === undefined ? undefined : { included: bounds.endGroup },
+                        });
+                    }
+                    if (!(await controls.response(encodeSubscribeResponse(stream, { start: new SubscribeStart(group.sequence) }, this.version))))
+                        return;
+                }
+                const options = {
+                    sub,
+                    group,
+                    timescale,
+                    priority,
+                    unsubscribed,
+                    start: range.start,
+                    end: range.end,
+                };
+                // `opening` settles when the stream opens so the lite-07 count can be sent.
+                // `groups` covers the serve too, so the FIN still waits for every stream to
+                // finish or reset, including one that has not opened yet.
+                const opened = this.#openGroup(options);
+                const task = opened.then(async (writer) => {
+                    if (!writer)
+                        return;
+                    streams += 1;
+                    await this.#serveGroup(writer, options);
+                });
+                groups.add(task);
+                void task.finally(() => groups.delete(task));
+                opening.add(opened);
+                void opened.finally(() => opening.delete(opened));
+            }
+        }
+        finally {
+            if (!finished)
+                unsubscribe();
+            priority.close();
+        }
+    }
+    /**
+     * Answers a TRACK stream (0x6) with a single TRACK_INFO, then FINs.
+     *
+     * @internal
+     */
+    async runTrackInfo(msg, stream) {
+        try {
+            const front = this.#publish &&
+                (wireOf(this.#publish).local(msg.broadcast) ?? (await wireOf(this.#publish).demand(msg.broadcast)));
+            if (!front)
+                throw new NotFound(`broadcast ${msg.broadcast}`);
+            const info = await this.#resolveTrackInfo(front, msg.track);
+            await info.encode(stream.writer, this.version);
+            console.debug(`track info: broadcast=${msg.broadcast} track=${msg.track}`);
+            stream.close();
+        }
+        catch (err) {
+            console.debug(`track unknown: broadcast=${msg.broadcast} track=${msg.track}`);
+            stream.writer.reset(error(err));
+        }
+    }
+    // Resolve (and cache) a track's immutable TRACK_INFO by asking the application.
+    // `resolveTrackInfo` triggers a TrackRequest the app answers with accept(TrackInfo);
+    // only the immutable properties are needed (not the groups). Cached because they're
+    // fixed for the track's lifetime. Rejects if the track is unavailable.
+    #resolveTrackInfo(front, track) {
+        let tracks = this.#trackInfo.get(front);
+        if (!tracks) {
+            tracks = new Map();
+            this.#trackInfo.set(front, tracks);
+        }
+        const cached = tracks.get(track);
+        if (cached !== undefined)
+            return cached;
+        const pending = (async () => {
+            const info = await wireOf(front).resolveTrackInfo(track);
+            return new TrackInfoMessage({
+                priority: info.priority,
+                // Publisher Max Age: the publisher's retention bound, advertised so
+                // relays re-serve with the same window.
+                maxAge: info.maxAge,
+                // Lite05 mandates per-frame timestamps. Advertise the track's timescale;
+                // `#serveGroup` emits each frame converted to it.
+                timescale: info.timescale,
+            });
+        })();
+        // Don't poison the cache on failure: a later request may succeed.
+        pending.catch(() => tracks.delete(track));
+        tracks.set(track, pending);
+        return pending;
+    }
+    /**
+     * Forwards a track's datagrams best-effort over QUIC datagrams (lite-05 §6.4), parallel to
+     * its groups. Each datagram is dropped (there is no group fallback) if the encoded body
+     * doesn't fit the transport's datagram limit or the send fails. Returns once the track
+     * finishes; a failure never tears down the subscription.
+     *
+     * @internal
+     */
+    async #runDatagrams(sub, track, timescale) {
+        const writer = this.#datagramWriter;
+        if (!writer)
+            return; // Only reached with a writer (see the #datagramWriter gate).
+        const maxSize = DatagramStream.maxDatagramSize(this.#quic);
+        try {
+            for (;;) {
+                const datagram = await track.recvDatagram();
+                if (!datagram)
+                    return; // Track finished; #runTrack tears the subscription down.
+                // Convert the timestamp to the track's advertised timescale, matching #serveGroup.
+                const ts = Math.round(datagram.timestamp.as(timescale));
+                const body = new DatagramMessage(sub, datagram.sequence, ts, datagram.payload).encode(this.version);
+                // No group fallback: drop anything that doesn't fit a single datagram.
+                if (body.byteLength > maxSize) {
+                    console.debug(`dropping oversize datagram: sub=${sub} size=${body.byteLength} max=${maxSize}`);
+                    continue;
+                }
+                await writer.ready;
+                await writer.write(body);
+            }
+        }
+        catch (err) {
+            // Best-effort: a datagram send failure stops sending but never fails the subscription.
+            console.debug(`datagram send stopped: sub=${sub} error=${reason(err)}`);
+        }
+    }
+    // Serialize a fetched group's frames onto the FETCH stream as bare records: each a
+    // zigzag-delta timestamp (at the track's advertised timescale) followed by size + bytes.
+    async #runFetchGroup(group, stream, { timescale, start: startFrame, end: endFrame }) {
+        // The response carries no header, so the receiver numbers the first frame it gets
+        // as `startFrame`. Skipping the head here is the only thing keeping those numbers
+        // honest; a group that ends before we reach it can't be served at all.
+        for (let i = 0; i < startFrame; i++) {
+            if (!(await race([group.readFrame(), stream.closed]))) {
+                throw new Error(`fetch group ended at frame ${i}, before the requested start ${startFrame}`);
+            }
+        }
+        let prevTs = 0n;
+        for (let index = startFrame; endFrame === undefined || index <= endFrame; index++) {
+            const frame = await race([group.readFrame(), stream.closed]);
+            if (!frame)
+                break;
+            const ts = BigInt(Math.round(frame.timestamp.as(timescale)));
+            await stream.u62(zigzag(ts - prevTs));
+            prevTs = ts;
+            await stream.u53(frame.payload.byteLength);
+            await stream.write(frame.payload);
+        }
+    }
+    /**
+     * Opens the unidirectional stream for one group, or closes the group and resolves
+     * `undefined` when it cannot get one.
+     *
+     * @internal
+     */
+    async #openGroup(options) {
+        const { group, priority, unsubscribed } = options;
+        try {
+            // The transport drains streams by send order, so this is what makes a high-priority
+            // track (and a newer group within it) win the link when there isn't room for both.
+            //
+            // One stream per group is faster than a peer at its limit can retire them, so this
+            // is the one path that doesn't wait for a slot: the transport would serve the opens
+            // in the order we asked, which is oldest-first, exactly backwards for live media.
+            // Failing here drops the group and lets the next one compete for the next slot.
+            const stream = await Writer.tryOpen(this.#quic, {
+                version: this.version,
+                sendOrder: priority.rank(group.sequence),
+                cancel: unsubscribed,
+                waitUntilAvailable: false,
+            });
+            if (!stream)
+                group.close(new Error("no stream slot"));
+            return stream;
+        }
+        catch (err) {
+            group.close(error(err));
+            return undefined;
+        }
+    }
+    /**
+     * Serves one group on the stream {@link #openGroup} opened for it.
+     *
+     * @internal
+     */
+    async #serveGroup(stream, options) {
+        const { sub, group, timescale, priority, start: startFrame, end: endFrame } = options;
+        // This model holds whole groups, so frame `startFrame` is always reachable unless
+        // the group ends first. Declaring it up front keeps the stream self-describing.
+        const msg = new GroupMessage({ subscribe: sub, sequence: group.sequence, frameStart: startFrame });
+        // Everything past this point runs inside the cleanup scope, so a failure never leaves
+        // a finished group's stream being ranked.
+        try {
+            // A SUBSCRIBE_UPDATE re-ranks the subscription, so a group already on the wire
+            // follows it too rather than keeping a stale rank until it finishes.
+            priority.add(stream, group.sequence);
+            await hooks.guardGroup(group, async () => {
+                await stream.u53(0); // stream type
+                await msg.encode(stream, this.version);
+            });
+            // Lite05+ prefixes every frame with a zigzag-delta timestamp at the track's
+            // advertised timescale; older drafts omit it.
+            const timestamps = supportsTrackStream(this.version);
+            let prevTs = 0n;
+            // Whether the cursor ever reached the requested start, which decides how the
+            // end of the group is read below.
+            let reached = startFrame === 0;
+            for (;;) {
+                const read = await race([hooks.readGroupFrame(group), stream.closed]);
+                if (!read) {
+                    // The group ended before the frame the subscriber asked to start
+                    // at, so this publisher can't serve the range at all. FINning here
+                    // would claim an empty group under that index; reset so it reads
+                    // as the gap it is.
+                    if (!reached)
+                        throw new Error(`group ended before frame ${startFrame}`);
+                    break;
+                }
+                try {
+                    // A group that ends exactly at the start is a valid, empty range.
+                    if (read.sequence + 1 >= startFrame)
+                        reached = true;
+                    // Frames below the requested start were excluded, and the receiver
+                    // numbers what it gets from `startFrame`.
+                    if (read.sequence < startFrame)
+                        continue;
+                    if (endFrame !== undefined && read.sequence > endFrame)
+                        break;
+                    if (timestamps) {
+                        // Convert each frame to the track's advertised timescale.
+                        const ts = BigInt(Math.round(read.frame.timestamp.as(timescale)));
+                        await hooks.guardGroup(group, () => stream.u62(zigzag(ts - prevTs)));
+                        prevTs = ts;
+                    }
+                    await hooks.guardGroup(group, () => stream.u53(read.frame.payload.byteLength));
+                    await hooks.guardGroup(group, () => stream.write(read.frame.payload));
+                }
+                finally {
+                    read.complete();
+                }
+            }
+            stream.close();
+            group.close();
+        }
+        catch (err) {
+            const e = error(err);
+            stream.reset(e);
+            group.close(e);
+        }
+        finally {
+            priority.remove(stream);
+        }
+    }
+    /**
+     * Handles a probe stream by periodically reporting estimated bitrate.
+     * @param stream - The probe bidi stream
+     *
+     * @internal
+     */
+    async runProbe(stream) {
+        // getStats is not yet in the TypeScript WebTransport type definitions.
+        const quic = this.#quic;
+        if (!quic.getStats) {
+            // Best-effort: we can't supply bandwidth estimates, so close the
+            // whole bidi (FIN + STOP_SENDING) to let the peer release its end.
+            stream.close();
+            return;
+        }
+        let lastSent;
+        let lastSentTime;
+        // Whether a metric moved enough to be worth another report. Gaining or
+        // losing a value always counts; both unknown never does.
+        const moved = (prev, next, threshold = 0) => {
+            if (prev === undefined && next === undefined)
+                return false;
+            if (prev === undefined || next === undefined)
+                return true;
+            if (prev === 0)
+                return next !== 0;
+            return Math.abs(next - prev) / prev >= threshold;
+        };
+        try {
+            for (;;) {
+                const timeout = new Promise((resolve) => setTimeout(() => resolve("timeout"), PROBE_INTERVAL));
+                const result = await race([timeout, stream.reader.closed]);
+                if (result !== "timeout")
+                    break;
+                // The two fields are independent on the wire, each using 0 for
+                // unknown, so a transport exposing only one still has something to
+                // report. Anything this version can't carry is dropped here rather
+                // than by the encoder, so it reads as unknown to every check below.
+                const stats = await quic.getStats();
+                // `smoothedRtt` is a DOMHighResTimeStamp, i.e. a double, but the wire
+                // carries whole milliseconds and the varint encoder throws on a
+                // fractional value. Round before it ever reaches `Probe`.
+                const rtt = stats.smoothedRtt != null ? Math.round(stats.smoothedRtt) : undefined;
+                const report = new Probe({
+                    bitrate: stats.estimatedSendRate ?? undefined,
+                    rtt: hasProbeRtt(this.version) ? rtt : undefined,
+                });
+                // Nothing left to report. Say so once if it retracts a value the peer
+                // is still holding, then stay quiet rather than repeating "unknown"
+                // every time the max age comes around.
+                if (report.bitrate === undefined && report.rtt === undefined) {
+                    const retracts = lastSent !== undefined && (lastSent.bitrate !== undefined || lastSent.rtt !== undefined);
+                    if (!retracts)
+                        continue;
+                }
+                let shouldSend;
+                if (lastSent === undefined || lastSentTime === undefined) {
+                    shouldSend = true;
+                }
+                else {
+                    const elapsed = performance.now() - lastSentTime;
+                    // The bitrate threshold decays to zero as the last report ages: a
+                    // stale estimate is worth refreshing for a smaller move.
+                    const t = Math.max(PROBE_INTERVAL, Math.min(PROBE_MAX_AGE, elapsed));
+                    const range = PROBE_MAX_AGE - PROBE_INTERVAL;
+                    const threshold = (PROBE_MAX_DELTA * (PROBE_MAX_AGE - t)) / range;
+                    shouldSend =
+                        elapsed >= PROBE_MAX_AGE ||
+                            moved(lastSent.bitrate, report.bitrate, threshold) ||
+                            moved(lastSent.rtt, report.rtt, PROBE_RTT_DELTA);
+                }
+                if (shouldSend) {
+                    await report.encode(stream.writer, this.version);
+                    lastSent = report;
+                    lastSentTime = performance.now();
+                }
+            }
+        }
+        catch (err) {
+            console.warn("probe stream error", err);
+            stream.close();
+        }
+    }
+    close() {
+        // The broadcasts belong to the origin, which outlives this session; closing here
+        // only drops the borrow. The peer sees the unannounce when the streams die.
+        // Release the datagram writer's lock so the stream can be torn down.
+        this.#datagramWriter?.releaseLock();
+        this.#datagramWriter = undefined;
+    }
+}
+//# sourceMappingURL=publisher.js.map

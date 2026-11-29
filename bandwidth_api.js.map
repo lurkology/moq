@@ -1,0 +1,1 @@
+{"version":3,"file":"bandwidth_api.js","sourceRoot":"","sources":["../src/bandwidth_api.ts"],"names":[],"mappings":"AAAA;;;;GAIG;AACH,OAAO,EAAE,SAAS,EAA4B,WAAW,EAAE,MAAM,gBAAgB,CAAC","sourcesContent":["/**\n * Public bandwidth allocation handles.\n *\n * @module\n */\nexport { Allocator, type Demand, type Handle, Reservation } from \"./bandwidth.ts\";\n"]}
