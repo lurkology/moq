@@ -33,6 +33,10 @@ type FrameNext = Next & { frame: NonNullable<Next["frame"]> };
 
 const LEGACY_WARMUP_CALLBACKS = 3;
 
+// How long the playhead may stand still with this much decoded ahead of it before the graph is rebuilt.
+const WEDGED_FOR = 5000;
+const WEDGED_QUEUE = 1000;
+
 export type DecoderInput = {
 	// Whether to download the audio track. Defaults to true.
 	enabled: Getter<boolean>;
@@ -111,6 +115,9 @@ export class Decoder {
 	// Which subscription the ring's buffered samples came from. See #runDecoder.
 	#handover = new Handover();
 
+	// Bumped to build the audio graph again, when the watchdog finds it wedged.
+	#rebuild = new Signal(0);
+
 	#signals = new Effect();
 
 	// The catalog fields that require a replacement subscription or decoder.
@@ -141,6 +148,37 @@ export class Decoder {
 		this.#signals.run(this.#runEnabled.bind(this));
 		this.#signals.run(this.#runLatency.bind(this));
 		this.#signals.run(this.#runDecoder.bind(this));
+		this.#signals.run(this.#runWatchdog.bind(this));
+	}
+
+	// A player left in picture-in-picture came back to silence: the worklet's playhead had stopped
+	// while the clock ran on and decoded audio queued behind it, and nothing recovered. A playhead
+	// that stands still this long with more than a second queued ahead of it gets a new graph.
+	#runWatchdog(effect: Effect): void {
+		if (!effect.get(this.in.enabled)) return;
+		if (effect.get(this.sync.out.instant)) return;
+
+		let last: Time.Milli | undefined;
+		let since: number | undefined;
+		effect.interval(() => {
+			const at = this.#out.timestamp.peek();
+			const queued = at !== undefined && this.#out.buffered.peek().some((range) => range.end > at + WEDGED_QUEUE);
+			if (at !== last || !queued) {
+				last = at;
+				since = undefined;
+				return;
+			}
+			since ??= performance.now();
+			if (performance.now() - since < WEDGED_FOR) return;
+
+			console.warn("audio: playhead wedged, rebuilding the audio graph", {
+				at,
+				stalled: this.#out.stalled.peek(),
+				context: this.#out.context.peek()?.state,
+			});
+			since = undefined;
+			this.#rebuild.update((n) => n + 1);
+		}, 1000);
 	}
 
 	#runWorklet(effect: Effect): void {
@@ -152,6 +190,7 @@ export class Decoder {
 
 		const config = effect.get(this.#config);
 		if (!config) return;
+		effect.get(this.#rebuild);
 
 		// Pre-build the graph at the catalog rate so warm-up starts before the first frame arrives. The
 		// decoder's actual output rate is the source of truth (see #emit); if it differs, #emit sets
