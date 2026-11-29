@@ -34,6 +34,12 @@ const BUFFERING = Time.Milli(500);
 // How long a new rendition gets to catch up to the one it replaces before it skips its backlog.
 const CATCH_UP = Time.Milli(3000);
 
+// How far behind the playhead decoded frames may fall before the decoder counts as not keeping up, and how long
+// they must stay that far behind without closing the gap. A track starts from its group's keyframe, so its first
+// frames come out late too, but a decoder faster than real time catches up on them.
+const LAG = Time.Milli(1000);
+const LAG_FOR = Time.Milli(1000);
+
 export type DecoderInput = {
 	/** Whether to download the video track. Defaults to true; the parent may wire it from the renderer's output. */
 	enabled: Getter<boolean>;
@@ -69,6 +75,9 @@ type DecoderOutput = {
 	stalled: Signal<boolean>;
 	stats: Signal<Stats | undefined>;
 
+	// How many times a rendition dropped its backlog because it decodes slower than real time.
+	lagged: Signal<number>;
+
 	// The rendition delay Sync must cover while switching tracks.
 	jitter: Signal<Time.Milli | undefined>;
 
@@ -88,6 +97,7 @@ export class Decoder {
 		display: new Signal<{ width: number; height: number } | undefined>(undefined),
 		stalled: new Signal<boolean>(false),
 		stats: new Signal<Stats | undefined>(undefined),
+		lagged: new Signal<number>(0),
 		jitter: new Signal<Time.Milli | undefined>(undefined),
 		buffered: new Signal<Container.BufferedRanges>([]),
 	};
@@ -181,6 +191,7 @@ export class Decoder {
 			track,
 			config: identity.decoder,
 			stats: this.#out.stats,
+			lagged: this.#out.lagged,
 			catalog: broadcast.out.catalog,
 		});
 		effect.set(this.#pending, { track, catalog: broadcast.out.catalog });
@@ -296,6 +307,7 @@ interface DecoderTrackProps {
 	catalog: Getter<Catalog.Root | undefined>;
 
 	stats: Signal<Stats | undefined>;
+	lagged: Signal<number>;
 }
 
 class DecoderTrack {
@@ -305,6 +317,7 @@ class DecoderTrack {
 	config: DecoderConfig;
 	catalog: Getter<Catalog.Root | undefined>;
 	stats: Signal<Stats | undefined>;
+	lagged: Signal<number>;
 
 	timestamp = new Signal<Time.Milli | undefined>(undefined);
 	frame = new Signal<VideoFrame | undefined>(undefined);
@@ -325,6 +338,8 @@ class DecoderTrack {
 	// Drops what the decoder holds, so a skip doesn't wait on decodes it is abandoning.
 	#flush: (() => void) | undefined;
 	#retry = new Retry();
+	// When decoded frames first fell `LAG` behind, and how far, while they still are.
+	#behind: { at: Time.Milli; lag: Time.Milli } | undefined;
 
 	#signals = new Effect();
 
@@ -335,6 +350,7 @@ class DecoderTrack {
 		this.config = props.config;
 		this.catalog = props.catalog;
 		this.stats = props.stats;
+		this.lagged = props.lagged;
 
 		this.#signals.run(this.#run.bind(this));
 	}
@@ -343,6 +359,7 @@ class DecoderTrack {
 		effect.get(this.#retry.count);
 		this.#group = undefined;
 		this.#skipThrough = undefined;
+		this.#behind = undefined;
 		// A subscription starts from the last keyframe, whose frames would all look late to "adaptive".
 		this.sync.settle();
 		const sub = subscribeMedia(effect, {
@@ -371,6 +388,12 @@ class DecoderTrack {
 					// received(), so it predates the current timeline. Drop it: painting it would
 					// set `timestamp` from the old timeline and late-reject the whole rewind.
 					if (this.sync.out.reference.peek() === undefined) return;
+
+					if (this.#lagging(timestamp)) {
+						this.lagged.update((count) => count + 1);
+						this.skipBacklog();
+						return;
+					}
 
 					if (this.frame.peek() === undefined) {
 						// Render something while we wait for the sync to catch up.
@@ -602,6 +625,29 @@ class DecoderTrack {
 		this.#flush?.();
 	}
 
+	/**
+	 * Whether decoded frames have stayed `LAG` behind the playhead for `LAG_FOR` without gaining on it. The decoder
+	 * queue is unbounded, so one slower than real time would otherwise fall further behind live for as long as it plays.
+	 */
+	#lagging(timestamp: Time.Milli): boolean {
+		const now = this.sync.now();
+		if (now === undefined || this.#skipThrough !== undefined) return false;
+		const lag = Time.Milli.sub(now, timestamp);
+		if (lag < LAG) {
+			this.#behind = undefined;
+			return false;
+		}
+		const at = Time.Milli.now();
+		if (!this.#behind) {
+			this.#behind = { at, lag };
+			return false;
+		}
+		if (at - this.#behind.at < LAG_FOR) return false;
+		const gained = this.#behind.lag - lag;
+		this.#behind = gained > LAG_FOR / 2 ? { at, lag } : undefined;
+		return this.#behind === undefined;
+	}
+
 	#skipping(group: number): boolean {
 		if (this.#skipThrough === undefined) return false;
 		if (group <= this.#skipThrough) return true;
@@ -706,7 +752,7 @@ async function supported(config: Catalog.VideoConfig): Promise<boolean> {
 		description,
 		displayAspectWidth: config.displayAspectWidth,
 		displayAspectHeight: config.displayAspectHeight,
-		optimizeForLatency: config.optimizeForLatency ?? true,
+		optimizeForLatency: playbackIdentity(config).decoder.optimizeForLatency,
 	});
 
 	if (supported) return true;
@@ -721,7 +767,7 @@ async function supported(config: Catalog.VideoConfig): Promise<boolean> {
 			description,
 			displayAspectWidth: config.displayAspectWidth,
 			displayAspectHeight: config.displayAspectHeight,
-			optimizeForLatency: config.optimizeForLatency ?? true,
+			optimizeForLatency: playbackIdentity(config).decoder.optimizeForLatency,
 		});
 		if (retry.supported) {
 			config.codec = avc1;
