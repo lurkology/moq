@@ -1,5 +1,5 @@
-import type { Message } from "./render-host";
 import { canvasPresentationTransform } from "./presentation";
+import type { Message } from "./render-host";
 
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 
@@ -35,7 +35,7 @@ self.onmessage = (event: MessageEvent<Message>) => {
 					}
 					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);
 				} else {
-					const transform = canvasPresentationTransform(ctx.canvas, { rotation, flip } as Parameters<typeof canvasPresentationTransform>[1]);
+					const transform = canvasPresentationTransform(ctx.canvas, { rotation, flip });
 					ctx.setTransform(...transform.matrix);
 					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);
 				}

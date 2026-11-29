@@ -3,6 +3,7 @@ import { Signal } from "@moq/signals";
 
 // Bun does not run Vite's worklet loader; these tests never create an AudioContext.
 mock.module("./audio/render-worklet.ts?worklet", () => ({ default: "blob:fake-render" }));
+mock.module("./video/render-worker.ts?worklet", () => ({ default: "blob:fake-video-render" }));
 
 const { Player } = await import("./player");
 

@@ -28,8 +28,9 @@ export class RenderHost {
 	#height = 0;
 
 	private constructor(canvas: HTMLCanvasElement) {
-		const offscreen = canvas.transferControlToOffscreen();
+		// the worker first: a canvas whose control went to a worker that failed to start can't fall back to a context
 		this.#worker = new Worker(RenderWorker, { type: "module" });
+		const offscreen = canvas.transferControlToOffscreen();
 		this.#worker.onmessage = () => {
 			this.#busy = false;
 			const next = this.#pending;

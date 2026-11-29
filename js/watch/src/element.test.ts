@@ -13,6 +13,7 @@ globalThis.customElements = {
 
 // The audio worklet is inlined by a bundler plugin, which the test runner has no equivalent for.
 mock.module("./audio/render-worklet.ts?worklet", () => ({ default: "blob:worklet" }));
+mock.module("./video/render-worker.ts?worklet", () => ({ default: "blob:fake-video-render" }));
 
 // A framework binds the raw node (Svelte's `bind:this`, React's ref) and reads properties from it.
 // Until the browser upgrades that node, every field the class sets is absent, so `el.broadcast` is

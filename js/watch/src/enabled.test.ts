@@ -3,6 +3,7 @@ import { expect, mock, test } from "bun:test";
 // Bun cannot load the blob-URL worklet import used by the audio decoder. This default-input test
 // never creates an AudioContext or reaches the worklet implementation.
 mock.module("./audio/render-worklet.ts?worklet", () => ({ default: "blob:fake-render" }));
+mock.module("./video/render-worker.ts?worklet", () => ({ default: "blob:fake-video-render" }));
 
 const Watch = await import("./index");
 

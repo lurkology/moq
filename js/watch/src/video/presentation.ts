@@ -41,7 +41,7 @@ function flipMatrix(
 /** Return the canvas transform needed to render a catalog video presentation. */
 export function canvasPresentationTransform(
 	output: VideoDimensions,
-	video?: Catalog.Video,
+	video?: Pick<Catalog.Video, "rotation" | "flip">,
 ): CanvasPresentationTransform {
 	const rotation = normalizeVideoRotation(video?.rotation);
 	const source = rotateVideoDimensions(output, rotation);
