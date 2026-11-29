@@ -156,6 +156,14 @@ export class Player {
 			effect.get(videoSource.out.track);
 			this.sync.settle();
 		});
+		// A publisher that reconnects comes back under a new path with timestamps from zero again: the
+		// clock anchored on the old ones would take every frame for seconds late, and the audio ring
+		// would drop every sample as too old.
+		this.#signals.run((effect) => {
+			effect.get(this.in.name);
+			this.sync.reset();
+			this.audio.reset();
+		});
 		this.#signals.run((effect) => {
 			this.#captionsEnabled.set(effect.get(this.in.enabled) && !effect.get(this.in.paused));
 		});
