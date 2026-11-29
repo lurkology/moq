@@ -1,0 +1,47 @@
+{
+  "name": "@moq/watch",
+  "type": "module",
+  "version": "0.6.6-lurkology.1",
+  "description": "Watch Media over QUIC broadcasts",
+  "license": "(MIT OR Apache-2.0)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lurkology/moq.git",
+    "directory": "js/watch"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./element": {
+      "types": "./element.d.ts",
+      "default": "./element.js"
+    },
+    "./ui": {
+      "types": "./ui/element.d.ts",
+      "default": "./ui/element.js"
+    },
+    "./support": {
+      "types": "./support/index.d.ts",
+      "default": "./support/index.js"
+    },
+    "./support/element": {
+      "types": "./support/element.d.ts",
+      "default": "./support/element.js"
+    }
+  },
+  "sideEffects": [
+    "./element.js",
+    "./ui/element.js",
+    "./support/element.js"
+  ],
+  "dependencies": {
+    "@moq/hang": "^0.5.4",
+    "@moq/json": "^0.4.3",
+    "@moq/net": "^0.4.5",
+    "@moq/msf": "^0.3.1",
+    "@moq/signals": "^0.2.6",
+    "media-captions": "0.0.18"
+  }
+}

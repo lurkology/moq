@@ -1,0 +1,57 @@
+import type * as Moq from "@moq/net";
+import { Time } from "@moq/net";
+import { type Dispose, type Getter, type Inputs, type Readonlys, Signal } from "@moq/signals";
+/**
+ * How far playback trails the live edge.
+ *
+ * `"auto"` (the default) sizes the jitter buffer from the connection RTT and rendition jitter.
+ * A `Time.Milli` fixes the total delay at that number, ignoring rendition delay and jitter.
+ *
+ * `"instant"` drops the buffer and the pacing together: nothing is held, and {@link Sync.wait}
+ * returns without sleeping, so a frame presents as soon as it exists. It also overrides
+ * {@link SyncInput.buffer}, since holding a lookahead would contradict holding nothing. Audio is
+ * the owner's business: a ring with no depth underruns, so whoever wants this mode is expected to
+ * turn audio off.
+ */
+export type Delay = "instant" | "auto" | Time.Milli;
+export type SyncInput = {
+    /** How far playback trails the live edge. See {@link Delay}. */
+    delay: Getter<Delay>;
+    /**
+     * Future-dated media held beyond the live edge before playback skips ahead (default: zero).
+     *
+     * Zero minimizes latency, the live default: playback re-anchors as soon as anything arrives
+     * early. A larger value lets faster-than-real-time frames (a TTS response with future
+     * timestamps) build up instead of being skipped. Always finite, so worst case the audio ring
+     * drops its oldest samples rather than exhausting memory.
+     */
+    buffer: Getter<Time.Milli>;
+    /**
+     * The connection's PROBE estimates, whose RTT drives "auto" jitter. Usually wired
+     * from a `Connection`'s `probe`.
+     */
+    probe: Getter<Moq.Connection.Probe | undefined>;
+};
+type SyncOutput = {
+    reference: Signal<Time.Milli | undefined>;
+    delay: Signal<Time.Milli>;
+    jitter: Signal<Time.Milli>;
+    timestamp: Signal<Time.Milli | undefined>;
+    buffered: Signal<boolean>;
+    maxAge: Signal<Time.Milli>;
+};
+export declare class Sync {
+    #private;
+    readonly in: Readonlys<SyncInput>;
+    readonly out: Readonlys<SyncOutput>;
+    constructor(props?: Inputs<SyncInput>);
+    /** Include a decoder's rendition delay in the "auto" playback clock until disposed. */
+    register(jitter: Getter<Time.Milli | undefined>): Dispose;
+    received(timestamp: Time.Milli, label?: string): void;
+    reset(): void;
+    now(): Time.Milli | undefined;
+    wait(timestamp: Time.Milli): Promise<void>;
+    close(): void;
+}
+export {};
+//# sourceMappingURL=sync.d.ts.map

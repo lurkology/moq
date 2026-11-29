@@ -1,0 +1,30 @@
+import { Time } from "@moq/net";
+export declare class AudioRingBuffer {
+    #private;
+    readonly rate: number;
+    readonly channels: number;
+    constructor(props: {
+        rate: number;
+        channels: number;
+        latency: Time.Milli;
+        buffered?: boolean;
+    });
+    get stalled(): boolean;
+    get timestamp(): Time.Micro;
+    /** Whether an insert has anchored the indices since creation or the last reset. */
+    get anchored(): boolean;
+    get length(): number;
+    get capacity(): number;
+    resize(latency: Time.Milli): void;
+    write(timestamp: Time.Micro, data: Float32Array[]): void;
+    /**
+     * Drop buffered samples at or after `timestamp`, keeping whatever is already due.
+     *
+     * A successor track overwrites the slots its own samples land on, but anything the previous
+     * track wrote beyond them would otherwise still play once the successor runs out.
+     */
+    truncate(timestamp: Time.Micro): void;
+    reset(): void;
+    read(output: Float32Array[]): number;
+}
+//# sourceMappingURL=ring-buffer.d.ts.map

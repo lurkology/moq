@@ -1,0 +1,51 @@
+import { Time } from "@moq/net";
+import { type Getter } from "@moq/signals";
+/**
+ * Unified interface for the audio buffer between the main thread and the AudioWorklet.
+ *
+ * Two implementations exist:
+ *   - `SharedAudioBuffer`: backed by SharedArrayBuffer, lock-free writes via Atomics.
+ *   - `PostAudioBuffer`: backed by postMessage transfer (the fallback when SAB is unavailable).
+ *
+ * Use `createAudioBuffer()` to pick the right implementation automatically.
+ */
+export interface AudioBuffer {
+    readonly rate: number;
+    readonly channels: number;
+    /** Insert audio samples at the given timestamp. Handles out-of-order writes. */
+    insert(timestamp: Time.Micro, data: Float32Array[]): void;
+    /** Update the target latency in samples. */
+    setLatency(samples: number): void;
+    /** Flush buffered samples and re-stall, ready to anchor the next utterance (buffered mode). */
+    reset(): void;
+    /**
+     * Drop buffered samples at or after `timestamp`, keeping what is already due.
+     *
+     * Used when a new track takes over the timeline: its samples overwrite the slots they land on,
+     * but the previous track's write-ahead tail would otherwise play once the new audio runs out.
+     * Unlike `reset()` this keeps playing, so there's no gap at the handover.
+     */
+    truncate(timestamp: Time.Micro): void;
+    /**
+     * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
+     * applies backpressure: it stays pending while decoding `timestamp` would run more than the latency
+     * floor ahead of the playhead, so the caller holds the (encoded) frame instead of decoding it too
+     * far ahead of the floor-sized ring. Resolves immediately when not buffered (the ring bounds itself).
+     * Resolves early, releasing the wait, once `signal` aborts.
+     */
+    wait(timestamp: Time.Micro, signal: AbortSignal): Promise<void>;
+    /** Current playback timestamp (derived from reader position). */
+    readonly timestamp: Getter<Time.Micro>;
+    /** Whether the buffer is stalled (waiting to fill). */
+    readonly stalled: Getter<boolean>;
+    /** Release any resources (event listeners, intervals, etc.). */
+    close(): void;
+}
+/** Returns true when SharedArrayBuffer is available and usable in the current context. */
+export declare function supportsSharedArrayBuffer(): boolean;
+/**
+ * Create the best audio buffer implementation for the current environment.
+ * Picks `SharedAudioBuffer` when possible, falling back to `PostAudioBuffer`.
+ */
+export declare function createAudioBuffer(worklet: AudioWorkletNode, channels: number, rate: number, latencySamples: number, buffered?: boolean): AudioBuffer;
+//# sourceMappingURL=buffer.d.ts.map

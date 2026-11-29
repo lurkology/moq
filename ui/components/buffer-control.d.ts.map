@@ -1,0 +1,1 @@
+{"version":3,"file":"buffer-control.d.ts","sourceRoot":"","sources":["../../../src/ui/components/buffer-control.ts"],"names":[],"mappings":"AAAA,OAAO,KAAK,GAAG,MAAM,UAAU,CAAC;AAChC,OAAO,KAAK,EAAE,MAAM,EAAE,MAAM,cAAc,CAAC;AAE3C,OAAO,KAAK,QAAQ,MAAM,eAAe,CAAC;AAyE1C,wBAAgB,aAAa,CAAC,MAAM,EAAE,MAAM,EAAE,KAAK,EAAE,QAAQ,EAAE,GAAG,GAAE,GAAG,CAAC,IAAI,CAAC,KAAmB,GAAG,WAAW,CAwH7G"}
