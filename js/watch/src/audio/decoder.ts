@@ -190,6 +190,15 @@ export class Decoder {
 		this.sync = props.sync;
 		this.#signals.cleanup(this.sync.register(this.source.out.jitter));
 		this.#signals.cleanup(this.sync.registerOutput(this.#output));
+		this.#signals.cleanup(
+			this.sync.registerCushion(() => {
+				const playhead = this.#out.timestamp.peek();
+				const buffered = this.#out.buffered.peek();
+				if (playhead === undefined || !this.in.enabled.peek()) return undefined;
+				const end = buffered.at(-1)?.end;
+				return end === undefined ? Time.Milli.zero : Time.Milli.sub(end, playhead);
+			}),
+		);
 		this.#identity = this.#signals.computed((effect) => {
 			const config = effect.get(this.source.out.config);
 			return config ? playbackIdentity(config) : undefined;
@@ -390,7 +399,9 @@ export class Decoder {
 			const rate = this.sync.out.rate.peek();
 			const ahead = Time.Milli.sub(this.#output.peek() ?? Time.Milli.zero, this.sync.out.presentation.peek());
 			const target = Time.Micro.fromMilli(Time.Milli.add(now, Time.Milli(ahead * rate)));
-			ring.align(target, ALIGN_TOLERANCE, context.currentTime, rate);
+			// A stretch reads up to a frame past what it has played, which a tight tolerance would correct as drift.
+			const tolerance = rate > 1 ? ((ALIGN_TOLERANCE * 2) as Time.Micro) : ALIGN_TOLERANCE;
+			ring.align(target, tolerance, context.currentTime, rate);
 		};
 		effect.interval(align, ALIGN_EVERY);
 		// A new rate is taken up at once: at the old one the playhead would drift past the tolerance before the next.

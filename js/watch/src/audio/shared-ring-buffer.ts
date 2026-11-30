@@ -1,6 +1,7 @@
 import { Time } from "@moq/net";
 import { headroomSamples } from "./latency";
-import { plan, resample, Slew, speedPpm } from "./slew";
+import { edges, plan, resample, Slew, speedPpm } from "./slew";
+import { STRETCH_ABOVE, Stretch } from "./stretch";
 
 // Control array slot indices. The playhead is not here: see `state`.
 const WRITE = 0;
@@ -146,6 +147,13 @@ export class SharedRingBuffer {
 	// Main thread only: what `align` has seen of the playhead's error.
 	#slew: Slew;
 
+	// Worklet only: the time-stretch a catch-up plays through, and where it last left the playhead, which anything
+	// else moving it ends.
+	#stretch: Stretch | undefined;
+	#stretched: number | undefined;
+	// Worklet only: whether the last quantum ended in silence, so the next one fades in.
+	#silent = true;
+	#held = false;
 	// Worklet only: how far past READ, in a fraction of a sample, a slewed read left the playhead.
 	#phase = 0;
 	readonly #slot = (position: number) => slot(position, this.capacity);
@@ -332,6 +340,14 @@ export class SharedRingBuffer {
 	 * AudioWorklet only. Returns the number of samples read.
 	 */
 	read(output: Float32Array[]): number {
+		this.#held = false;
+		const count = this.#fill(output);
+		// A hold plays silence too, which the next quantum fades in from.
+		this.#silent = this.#held || edges(output, count, this.rate, this.#silent);
+		return count;
+	}
+
+	#fill(output: Float32Array[]): number {
 		// Sample the word before admission, not after. A re-anchor publishes the new state and
 		// only then clears WRITE, so a reader admitted in between would pair a fresh epoch with
 		// the previous timeline's WRITE and its exchange would succeed. Taken first, a reader
@@ -351,6 +367,7 @@ export class SharedRingBuffer {
 			// Clamped rather than subtracted: `align` may have set a new hold since the load.
 			Atomics.compareExchange(this.#control, HOLD, hold, Math.max(0, hold - output[0].length));
 			for (const channel of output) channel.fill(0);
+			this.#held = true;
 			return output[0].length;
 		}
 
@@ -373,6 +390,28 @@ export class SharedRingBuffer {
 		const available = (write - read) | 0;
 		const frames = output[0].length;
 		const speed = 1 + Atomics.load(this.#control, SPEED) / 1_000_000;
+
+		const stretch = (this.#stretch ??= new Stretch(this.channels, this.rate));
+		if (this.#stretched !== read) stretch.reset();
+		if (stretch.engaged || Math.abs(speed - 1) > STRETCH_ABOVE) {
+			const samples = this.#samples;
+			const at = this.#slot;
+			const consumed = stretch.process(output, speed, (channel, i) => samples[channel][at((read + i) | 0)], available);
+			if (consumed !== undefined) {
+				this.#phase = 0;
+				const published = pack(epochOf(state), (read + consumed) | 0);
+				if (Atomics.compareExchange(this.#state, 0, state, published) !== state) {
+					for (const channel of output) channel.fill(0);
+					stretch.reset();
+					return 0;
+				}
+				this.#stretched = (read + consumed) | 0;
+				return frames;
+			}
+			// Too little left to stretch: play what there is as it is.
+			stretch.reset();
+		}
+
 		if (speed !== 1 || this.#phase !== 0) {
 			const next = plan(this.#phase, speed, frames);
 			if (available >= next.consumed + 3) {

@@ -1,6 +1,7 @@
 import { Time } from "@moq/net";
 import { headroomSamples } from "./latency";
-import { plan, resample, Slew } from "./slew";
+import { edges, plan, resample, Slew } from "./slew";
+import { STRETCH_ABOVE, Stretch } from "./stretch";
 
 export class AudioRingBuffer {
 	#buffer: Float32Array[];
@@ -23,6 +24,13 @@ export class AudioRingBuffer {
 	#speed = 1;
 	// How far past the read index, in a fraction of a sample, a slewed read left the playhead.
 	#phase = 0;
+	// The time-stretch a catch-up plays through, and where it last left the read index, which anything else moving
+	// it ends.
+	#stretch: Stretch | undefined;
+	#stretched: number | undefined;
+	// Whether the last quantum ended in silence, so the next one fades in.
+	#silent = true;
+	#held = false;
 	readonly #slot = (position: number) => {
 		const length = this.#buffer[0].length;
 		return ((position % length) + length) % length;
@@ -261,6 +269,14 @@ export class AudioRingBuffer {
 	}
 
 	read(output: Float32Array[]): number {
+		this.#held = false;
+		const count = this.#fill(output);
+		// A hold plays silence too, which the next quantum fades in from.
+		this.#silent = this.#held || edges(output, count, this.rate, this.#silent);
+		return count;
+	}
+
+	#fill(output: Float32Array[]): number {
 		if (output.length !== this.channels) throw new Error("wrong number of channels");
 		if (this.#stalled || this.#hold > 0) this.#phase = 0;
 		if (this.#stalled) return 0;
@@ -268,10 +284,28 @@ export class AudioRingBuffer {
 		if (this.#hold > 0) {
 			this.#hold = Math.max(0, this.#hold - output[0].length);
 			for (const channel of output) channel.fill(0);
+			this.#held = true;
 			return output[0].length;
 		}
 
 		const frames = output[0].length;
+		const stretch = (this.#stretch ??= new Stretch(this.channels, this.rate));
+		if (this.#stretched !== this.#readIndex) stretch.reset();
+		if (stretch.engaged || Math.abs(this.#speed - 1) > STRETCH_ABOVE) {
+			const buffer = this.#buffer;
+			const at = this.#slot;
+			const read = this.#readIndex;
+			const consumed = stretch.process(output, this.#speed, (channel, i) => buffer[channel][at(read + i)], this.length);
+			if (consumed !== undefined) {
+				this.#phase = 0;
+				this.#readIndex += consumed;
+				this.#stretched = this.#readIndex;
+				return frames;
+			}
+			// Too little left to stretch: play what there is as it is.
+			stretch.reset();
+		}
+
 		if (this.#speed !== 1 || this.#phase !== 0) {
 			const next = plan(this.#phase, this.#speed, frames);
 			if (this.length >= next.consumed + 3) {

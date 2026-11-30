@@ -34,6 +34,28 @@ export class Slew {
 	}
 }
 
+// Audio that stops or starts mid-waveform clicks, so a reader that runs dry fades out what it had, and the first
+// samples after silence fade in, over this many ms.
+const EDGE = 0.002;
+
+/**
+ * Fades the edges of a quantum a live reader filled `count` samples of: in from the start when the one before was
+ * silent, and out at the end when it ran dry partway. Returns whether this one ends in silence.
+ */
+export function edges(output: Float32Array[], count: number, rate: number, silent: boolean): boolean {
+	const frames = output[0].length;
+	if (count <= 0) return true;
+	const ramp = Math.max(1, Math.round(EDGE * rate));
+	for (const channel of output) {
+		if (silent) for (let i = 0; i < Math.min(ramp, count); i++) channel[i] *= (i + 1) / (ramp + 1);
+		if (count < frames) {
+			const from = Math.max(0, count - ramp);
+			for (let i = from; i < count; i++) channel[i] *= (count - i) / (count - from + 1);
+		}
+	}
+	return count < frames;
+}
+
 /** The speed in parts per million, as the shared ring keeps it. */
 export function speedPpm(speed: number): number {
 	return Math.round((speed - 1) * 1_000_000);

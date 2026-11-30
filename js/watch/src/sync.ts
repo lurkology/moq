@@ -49,13 +49,17 @@ const CATCH_MAX = 10_000;
 /** The most latency a stall may leave that is played off rather than skipped, in ms. */
 export const MAX_DEBT = CATCH_MAX * (MAX_RATE - 1);
 const JUMP = MAX_DEBT;
-const CATCH_GIVE_UP = CATCH_MAX * 1.5;
+// Debt that hasn't come down by half in this long is debt the link won't let shrink.
+const CATCH_PROGRESS = CATCH_MAX;
 // "adaptive" learns nothing from what arrives while debt is played off, and for this long after, since the burst that
 // follows a stall would read as punctual
 const CATCH_QUIET = 1000;
 // The rest of a backlog that was skipped arrives late too, and is let go rather than owed.
 const JUMP_QUIET = 2000;
 const RATE_EVERY = 250;
+// Running fast takes from what audio has buffered past its playhead; under this much it plays at speed instead, and
+// the debt waits for the audio that hasn't arrived.
+const CUSHION = 120;
 
 export type SyncInput = {
 	/** How far playback trails the live edge. See {@link Delay}. */
@@ -149,8 +153,8 @@ export class Sync {
 	#debt = 0;
 	#debtAt = 0;
 	#rate = 1;
-	// When the current run of debt began, and when the last one was played off.
-	#owingSince: number | undefined;
+	// The debt as it stood when its progress was last checked, and when the last one was played off.
+	#checkpoint: { at: number; debt: number } | undefined;
 	#paidAt = Number.NEGATIVE_INFINITY;
 	#jumpedAt = Number.NEGATIVE_INFINITY;
 
@@ -163,6 +167,7 @@ export class Sync {
 	#media = new Signal<{ jitter: Getter<Time.Milli | undefined> }[]>([]);
 	#outputs = new Signal<{ latency: Getter<Time.Milli | undefined> }[]>([]);
 	#presenters = new Signal<{ latency: Getter<Time.Milli | undefined> }[]>([]);
+	#cushions: (() => Time.Milli | undefined)[] = [];
 
 	// "adaptive" only: what arrival has taught, the floor it puts under the delay, and when the
 	// settle window after a restart ends.
@@ -202,12 +207,17 @@ export class Sync {
 
 		effect.interval(() => {
 			const now = Time.Milli.now();
-			if (this.#owingSince !== undefined && now - this.#owingSince > CATCH_GIVE_UP) {
+			const debt = this.#debtNow(now);
+			const checkpoint = this.#checkpoint;
+			if (checkpoint && now - checkpoint.at > CATCH_PROGRESS) {
 				// The link never let it shrink: running fast only ran the buffer dry.
-				this.#jump(now);
-				return;
+				if (debt > checkpoint.debt / 2) {
+					this.#jump(now);
+					return;
+				}
+				this.#checkpoint = { at: now, debt };
 			}
-			this.#setDebt(this.#debtNow(now), now);
+			this.#setDebt(debt, now);
 		}, RATE_EVERY);
 	}
 
@@ -218,16 +228,32 @@ export class Sync {
 	// Sets the debt as of `now` and the rate that plays it off.
 	#setDebt(debt: number, now: number): void {
 		if (debt < 5) debt = 0;
-		this.#debt = debt;
-		this.#debtAt = now;
-		if (debt > 0) this.#owingSince ??= now;
-		else if (this.#owingSince !== undefined) {
-			this.#owingSince = undefined;
+		// A new stall starts the progress check over.
+		if (debt > 0 && (!this.#checkpoint || debt > this.#debtNow(now))) this.#checkpoint = { at: now, debt };
+		else if (debt === 0 && this.#checkpoint !== undefined) {
+			this.#checkpoint = undefined;
 			this.#paidAt = now;
 		}
-		this.#rate = debt > 0 ? 1 + Math.min(Math.max(debt / CATCH_TAU, RATE_MIN), MAX_RATE - 1) : 1;
+		this.#debt = debt;
+		this.#debtAt = now;
+		this.#rate = debt > 0 && !this.#thin() ? 1 + Math.min(Math.max(debt / CATCH_TAU, RATE_MIN), MAX_RATE - 1) : 1;
 		this.#out.rate.set(this.#rate);
 		this.#out.debt.set(Time.Milli(Math.round(debt)));
+	}
+
+	#thin(): boolean {
+		for (const cushion of this.#cushions) {
+			const buffered = cushion();
+			if (buffered !== undefined && buffered < CUSHION) return true;
+		}
+		return false;
+	}
+
+	// How far ahead of the clock audio plays: the device's latency, less the picture's own way to the screen.
+	#lead(): number {
+		let output = 0;
+		for (const registered of this.#outputs.peek()) output = Math.max(output, registered.latency.peek() ?? 0);
+		return Math.max(0, output - this.#out.presentation.peek());
 	}
 
 	#jump(now: number): void {
@@ -261,6 +287,14 @@ export class Sync {
 		const registered = { latency };
 		this.#outputs.update((outputs) => [...outputs, registered]);
 		return () => this.#outputs.update((outputs) => outputs.filter((candidate) => candidate !== registered));
+	}
+
+	/** Hold catch-up while what an output has buffered past its playhead runs low, until disposed. */
+	registerCushion(cushion: () => Time.Milli | undefined): Dispose {
+		this.#cushions.push(cushion);
+		return () => {
+			this.#cushions = this.#cushions.filter((candidate) => candidate !== cushion);
+		};
 	}
 
 	/** Include a renderer's presentation latency in {@link SyncOutput.presentation} until disposed. */
@@ -415,11 +449,13 @@ export class Sync {
 		const delay = this.#out.delay.peek();
 		const debt = this.#debtNow(now);
 		let sleep = Time.Milli.add(Time.Milli.sub(currentRef, ref), Time.Milli(delay + debt));
-		if (sleep < 0 && this.#accrues(-sleep, now)) {
-			if (debt - sleep > JUMP) this.#jump(now);
+		// Audio plays an output latency ahead of the clock (see `registerOutput`), so it is late that much sooner.
+		const lead = label === "audio" ? this.#lead() : 0;
+		if (sleep < lead && this.#accrues(lead - sleep, now)) {
+			if (debt + lead - sleep > JUMP) this.#jump(now);
 			else {
-				this.#setDebt(debt - sleep, now);
-				sleep = Time.Milli.zero;
+				this.#setDebt(debt + lead - sleep, now);
+				sleep = Time.Milli(lead);
 			}
 		}
 		if (sleep < 0) {
