@@ -706,8 +706,10 @@ export class Decoder {
 			if (decoder.state === "closed") return false;
 			if (config.codec === "opus") this.#conceal(decoder, frame);
 			decoder.decode(
+				// Every AAC and Opus packet decodes on its own, and Firefox refuses a "delta" as the first chunk after
+				// a reset, which a gap starts.
 				new EncodedAudioChunk({
-					type: frame.keyframe ? "key" : "delta",
+					type: "key",
 					data: frame.payload,
 					timestamp: frame.timestamp,
 				}),
