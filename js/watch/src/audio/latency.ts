@@ -4,6 +4,14 @@ import { Time } from "@moq/net";
 // never be read from.
 const RENDER_QUANTUM = 128;
 
+// How far past its latency a live ring may fill before its playhead is moved. Audio that arrives early is
+// still on time: where the playhead belongs is the clock's to say (see `align`), and every move of it is heard.
+// The latency the ring is given steps with the device and presentation latencies, ten or so milliseconds
+// at a time, and a ring held at exactly that depth skipped or parked on every step.
+export function headroomSamples(rate: number): number {
+	return Math.ceil(rate / 4);
+}
+
 /**
  * The ring depth for a target delay, floored at one AudioWorklet render quantum.
  *

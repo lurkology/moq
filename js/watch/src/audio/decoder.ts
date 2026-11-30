@@ -344,8 +344,8 @@ export class Decoder {
 		const ring = this.#ring;
 		if (!ring) return;
 
-		// A rise parks playback until the ring refills to the new floor, which is what keeps audio in
-		// step with video. A catalog's jitter estimate can rise a millisecond at a time.
+		// Live, this only sets where a stalled ring starts again; `#runAlign` keeps audio in step with
+		// video. Buffered, a rise parks playback until the ring refills to the new floor.
 		const ahead = Time.Milli.sub(
 			effect.get(this.#output) ?? Time.Milli.zero,
 			effect.get(this.sync.out.presentation),

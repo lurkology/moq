@@ -1,4 +1,5 @@
 import { Time } from "@moq/net";
+import { headroomSamples } from "./latency";
 
 export class AudioRingBuffer {
 	#buffer: Float32Array[];
@@ -47,7 +48,7 @@ export class AudioRingBuffer {
 	}
 
 	#capacityFor(latencySamples: number): number {
-		return this.#buffered ? latencySamples * 2 : latencySamples;
+		return this.#buffered ? latencySamples * 2 : latencySamples + headroomSamples(this.rate);
 	}
 
 	get stalled(): boolean {
@@ -74,11 +75,9 @@ export class AudioRingBuffer {
 	resize(latency: Time.Milli): void {
 		const latencySamples = Math.ceil(this.rate * Time.Second.fromMilli(latency));
 
-		// A deeper floor parks playback until it refills. Video holds the extra delay on its own, so
-		// audio that kept draining at the old depth would run ahead by the difference. Parking keeps
-		// what is buffered, so a rise costs only its own size in silence, and none if the buffer
-		// already covers the new floor.
-		if (latencySamples > this.#latencySamples) this.#stalled = true;
+		// Buffered, a deeper floor parks playback until it refills. Live, the clock alignment keeps the
+		// playhead where it belongs, and the floor only decides when a stalled ring starts again.
+		if (this.#buffered && latencySamples > this.#latencySamples) this.#stalled = true;
 		this.#latencySamples = latencySamples;
 
 		const newCapacity = this.#capacityFor(this.#latencySamples);
@@ -192,9 +191,8 @@ export class AudioRingBuffer {
 			this.#writeIndex = end;
 		}
 
-		// Start playback once we've buffered the latency target. In buffered mode the cap
-		// is large, so we usually un-stall here rather than via the overflow path above.
-		if (this.#buffered && this.length >= this.#latencySamples) {
+		// Start playback once we've buffered the latency target.
+		if (this.length >= this.#latencySamples) {
 			this.#stalled = false;
 		}
 	}
@@ -214,8 +212,8 @@ export class AudioRingBuffer {
 
 	/**
 	 * Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or
-	 * hold in silence until an earlier one comes due. A hold never deepens the ring past the latency floor, which
-	 * the overflow path would skip straight back off.
+	 * hold in silence until an earlier one comes due. A hold never deepens the ring past its capacity, which the
+	 * overflow path would skip straight back off.
 	 */
 	align(timestamp: Time.Micro, tolerance: Time.Micro): void {
 		if (!this.#anchored || this.#stalled) return;
@@ -230,7 +228,7 @@ export class AudioRingBuffer {
 			if (this.#writeIndex < target) this.#writeIndex = target;
 			return;
 		}
-		this.#hold = Math.max(0, Math.min(-error, this.#latencySamples - this.length));
+		this.#hold = Math.max(0, Math.min(-error, this.capacity - this.length));
 	}
 
 	// Flush all buffered samples and re-stall, ready to anchor the next utterance.
