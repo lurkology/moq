@@ -1,10 +1,11 @@
 import type * as Catalog from "@moq/hang/catalog";
+import type { Size } from "./backing";
 import RenderWorker from "./render-worker.ts?worklet";
 
 /** Messages from a {@link RenderHost} to its worker. */
 export type Message =
 	| { type: "init"; canvas: OffscreenCanvas }
-	| { type: "resize"; width: number; height: number }
+	| { type: "resize"; display: Size; box?: Size }
 	| { type: "clear" }
 	| { type: "frame"; frame: VideoFrame; rotation?: number; flip?: boolean };
 
@@ -26,8 +27,8 @@ export class RenderHost {
 	// Set when the worker failed: frames are dropped rather than queued on a worker that won't answer.
 	#failed = false;
 	#pending?: { frame: VideoFrame; video?: Catalog.Video };
-	#width = 0;
-	#height = 0;
+	#display?: Size;
+	#box?: Size;
 
 	private constructor(canvas: HTMLCanvasElement) {
 		// the worker first: a canvas whose control went to a worker that failed to start can't fall back to a context
@@ -46,8 +47,6 @@ export class RenderHost {
 			this.#pending = undefined;
 			if (next) this.draw(next.frame, next.video);
 		};
-		this.#width = offscreen.width;
-		this.#height = offscreen.height;
 		this.#post({ type: "init", canvas: offscreen }, [offscreen]);
 		workers.register(canvas, this.#worker);
 	}
@@ -70,19 +69,13 @@ export class RenderHost {
 		}
 	}
 
-	get width() {
-		return this.#width;
-	}
-
-	get height() {
-		return this.#height;
-	}
-
-	resize(width: number, height: number) {
-		if (width === this.#width && height === this.#height) return;
-		this.#width = width;
-		this.#height = height;
-		this.#post({ type: "resize", width, height });
+	/** Sizes the canvas for a `display` picture shown in `box`, in device pixels; the worker picks the scale. */
+	resize(display: Size, box?: Size) {
+		const same = (a?: Size, b?: Size) => a?.width === b?.width && a?.height === b?.height;
+		if (same(display, this.#display) && same(box, this.#box)) return;
+		this.#display = display;
+		this.#box = box;
+		this.#post({ type: "resize", display, box });
 	}
 
 	/** Takes ownership of `frame`. */

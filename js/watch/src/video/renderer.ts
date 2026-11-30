@@ -1,6 +1,7 @@
 import type * as Catalog from "@moq/hang/catalog";
 import { Time } from "@moq/net";
 import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Signal } from "@moq/signals";
+import { backing, type Size } from "./backing";
 import type { Decoder } from "./decoder";
 import { canvasPresentationTransform } from "./presentation";
 import { RenderHost } from "./render-host";
@@ -59,6 +60,8 @@ export class Renderer {
 	readonly out = readonlys(this.#out);
 
 	#ctx = new Signal<CanvasRenderingContext2D | RenderHost | undefined>(undefined);
+	// The canvas's laid out size in device pixels.
+	#box = new Signal<Size | undefined>(undefined);
 	#signals = new Effect();
 
 	constructor(props: RendererProps) {
@@ -74,6 +77,7 @@ export class Renderer {
 		});
 
 		this.#signals.run(this.#runVisible.bind(this));
+		this.#signals.run(this.#runBox.bind(this));
 		this.#signals.run(this.#runRender.bind(this));
 		this.#signals.run(this.#runResize.bind(this));
 	}
@@ -82,19 +86,46 @@ export class Renderer {
 		const values = effect.getAll([this.#ctx, this.decoder.out.display]);
 		if (!values) return; // Keep current canvas size until we have new dimensions
 		const [ctx, display] = values;
+		const box = effect.get(this.#box);
 
 		if (ctx instanceof RenderHost) {
-			ctx.resize(display.width, display.height);
+			ctx.resize(display, box);
 			return;
 		}
 		const canvas = ctx.canvas;
+		const size = backing(display, box, 2);
 
 		// Only update if dimensions actually changed (setting canvas.width/height clears the canvas)
 		// TODO I thought the signals library would prevent this, but I'm too lazy to investigate.
-		if (canvas.width !== display.width || canvas.height !== display.height) {
-			canvas.width = display.width;
-			canvas.height = display.height;
+		if (canvas.width !== size.width || canvas.height !== size.height) {
+			canvas.width = size.width;
+			canvas.height = size.height;
 		}
+	}
+
+	#runBox(effect: Effect): void {
+		const canvas = effect.get(this.in.canvas);
+		if (!canvas || typeof ResizeObserver === "undefined") return;
+
+		const observer = new ResizeObserver((entries) => {
+			const entry = entries[entries.length - 1];
+			const device = entry.devicePixelContentBoxSize?.[0];
+			const css = entry.contentBoxSize?.[0];
+			const width = device ? device.inlineSize : Math.round((css?.inlineSize ?? 0) * devicePixelRatio);
+			const height = device ? device.blockSize : Math.round((css?.blockSize ?? 0) * devicePixelRatio);
+			// A hidden canvas keeps the size it had.
+			if (width <= 0 || height <= 0) return;
+			const current = this.#box.peek();
+			if (current?.width === width && current.height === height) return;
+			this.#box.set({ width, height });
+		});
+		try {
+			observer.observe(canvas, { box: "device-pixel-content-box" });
+		} catch {
+			// Safari has no device-pixel-content-box.
+			observer.observe(canvas);
+		}
+		effect.cleanup(() => observer.disconnect());
 	}
 
 	// Track whether the canvas should currently download per the configured distance and tab focus.
