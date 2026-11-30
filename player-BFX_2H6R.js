@@ -2250,6 +2250,9 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 			return;
 		}
 	}
+	get busy() {
+		return this.#t;
+	}
 	resize(e, t) {
 		let n = (e, t) => e?.width === t?.width && e?.height === t?.height;
 		n(e, this.#o) && n(t, this.#s) || (this.#o = e, this.#s = t, this.#c({
@@ -2401,6 +2404,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 				}), this.#e.timestamp.set(void 0);
 				return;
 			}
+			if (t instanceof $ && t.busy) for (; this.#n.length > 1;) this.#n.shift()?.frame.close();
 			let e = this.#n.shift();
 			if (!e) {
 				this.#m(t, n, i);
@@ -2707,4 +2711,4 @@ var nn = class {
 //#endregion
 export { L as _, yt as a, ht as c, mt as d, J as f, R as g, qe as h, Q as i, Y as l, U as m, nn as n, vt as o, ct as p, Xt as r, gt as s, rn as t, pt as u, P as v };
 
-//# sourceMappingURL=player-DrOH05Uq.js.map
+//# sourceMappingURL=player-BFX_2H6R.js.map

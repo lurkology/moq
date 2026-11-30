@@ -32,6 +32,8 @@ export declare class RenderHost {
      * canvas already has a context of its own, so the caller draws on the main thread.
      */
     static for(canvas: HTMLCanvasElement): RenderHost | undefined;
+    /** Whether a draw is still in flight, so a frame handed over now waits for it. */
+    get busy(): boolean;
     /** Sizes the canvas for a `display` picture shown in `box`, in device pixels; the worker picks the scale. */
     resize(display: Size, box?: Size): void;
     /** Called with how long each frame took from coming due (`performance.now()`, given to {@link draw}) to drawn. */
