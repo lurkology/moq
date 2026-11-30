@@ -276,7 +276,14 @@ export class AudioRingBuffer {
 			const next = plan(this.#phase, this.#speed, frames);
 			if (this.length >= next.consumed + 3) {
 				for (let channel = 0; channel < this.channels; channel++) {
-					resample(this.#buffer[channel], this.#slot, this.#readIndex, this.#phase, next.step, output[channel]);
+					resample(
+						this.#buffer[channel],
+						this.#slot,
+						this.#readIndex,
+						this.#phase,
+						next.step,
+						output[channel],
+					);
 				}
 				this.#readIndex += next.consumed;
 				this.#phase = next.phase;
