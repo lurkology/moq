@@ -44,6 +44,18 @@ const REBUILD_EVERY = 30_000;
 // the ring playing a hole of silence. WHIP audio that a loss took and no resend brought back left
 // such holes. A longer gap is an outage, and plays as one.
 const CONCEAL_MAX = 120_000 as Time.Micro;
+// Input timestamps this far off where the previous packet ended are rounding, not a gap.
+const GAP_SLACK = 5_000;
+
+// How long a packet plays, in microseconds, where the codec says: Opus in its TOC, AAC in 1024-sample frames.
+function packetDuration(config: AudioDecoderConfig, payload: Uint8Array): number | undefined {
+	if (config.codec === "opus") {
+		const frames = opusFrames(payload);
+		return frames && frames.frame * frames.count;
+	}
+	if (config.codec.startsWith("mp4a") && config.sampleRate) return (1024 * 1_000_000) / config.sampleRate;
+	return undefined;
+}
 
 /** The length of one frame of an Opus packet in microseconds, and how many it holds (RFC 6716 section 3.1). */
 function opusFrames(packet: Uint8Array): { frame: number; count: number } | undefined {
@@ -162,6 +174,8 @@ export class Decoder {
 	// The last Opus packet decoded: where it ended, how long a frame of it is, and its TOC byte. See
 	// CONCEAL_MAX.
 	#opus: { end: number; frame: number; toc: number } | undefined;
+	// Where the last packet handed to the decoder ends, to tell a gap in the input.
+	#inputEnd: number | undefined;
 
 	#retry = new Retry();
 
@@ -671,6 +685,18 @@ export class Decoder {
 			if (!order.admit(next)) continue;
 			const { frame } = next;
 
+			// Chrome stamps decoded audio by counting samples from the first packet after a reset, so a gap that
+			// concealment doesn't fill leaves everything after it stamped that much early. Start over past one.
+			const gap = this.#inputEnd === undefined ? 0 : frame.timestamp - this.#inputEnd;
+			if (gap > (config.codec === "opus" ? CONCEAL_MAX : GAP_SLACK) || gap < -GAP_SLACK) {
+				decoder.reset();
+				decoder.configure(config);
+				this.#opus = undefined;
+				this.#expected = undefined;
+			}
+			const duration = packetDuration(config, frame.payload);
+			this.#inputEnd = duration === undefined ? undefined : frame.timestamp + duration;
+
 			// Backpressure: in buffered mode this holds the encoded frame until the playhead nears
 			// it, keeping the lookahead above the floor as Opus instead of decoded PCM. No-op live.
 			await this.#ring?.wait(frame.timestamp as Time.Micro, effect.abort);
@@ -813,6 +839,7 @@ export class Decoder {
 		this.#ring?.reset();
 		this.#expected = undefined;
 		this.#opus = undefined;
+		this.#inputEnd = undefined;
 	}
 
 	// Apply ordered container metadata before handling the result. An endpoint that also
@@ -827,6 +854,7 @@ export class Decoder {
 		this.#ring?.reset();
 		this.#expected = undefined;
 		this.#opus = undefined;
+		this.#inputEnd = undefined;
 		this.sync.reset();
 		return true;
 	}
