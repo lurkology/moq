@@ -27,6 +27,9 @@ const FAST_ABOVE = 1000;
 const FAST_FORGET = 0.85;
 const FAST_HOLD = 5000;
 const STALL = 500;
+// A stall within this long of the last is taken for a link that stalls, which costs less to cover than to freeze for
+// every time: from the second on, it is learned like any late window.
+const RECUR = 60_000;
 // a climb back over FAST_ABOVE this soon after coming down from it is taken for the same trouble
 const RELAPSE = 60_000;
 // Lateness is measured from the fastest arrival ever, which one burst of early frames (an encoder flushing at
@@ -49,6 +52,7 @@ export class JitterBuffer {
 	#floor = Infinity;
 	#floorEnd: number | undefined;
 	#lift = 0;
+	#stalls: number[] = [];
 
 	constructor() {
 		this.#histogram[0] = 1;
@@ -81,6 +85,13 @@ export class JitterBuffer {
 		this.#floorEnd = undefined;
 		this.#lowSince = undefined;
 		this.#delay = Math.max(MIN_DELAY, Math.ceil((this.#delay - by) / STEP) * STEP);
+	}
+
+	// A frame `late` ms behind the fastest one so far that `Sync` took for a stall.
+	stalled(late: number, now: number) {
+		this.#stalls = this.#stalls.filter((at) => now - at < RECUR);
+		this.#stalls.push(now);
+		if (this.#stalls.length >= 2 && late < MAX_DELAY) this.#peak = Math.max(this.#peak, late);
 	}
 
 	// `late` is how many ms a frame arrived behind the fastest one so far. Returns the delay to play at.

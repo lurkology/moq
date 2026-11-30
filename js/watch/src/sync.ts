@@ -454,6 +454,7 @@ export class Sync {
 		if (sleep < lead && this.#accrues(lead - sleep, now)) {
 			if (debt + lead - sleep > JUMP) this.#jump(now);
 			else {
+				this.#adaptive?.stalled(Time.Milli.sub(ref, currentRef), now);
 				this.#setDebt(debt + lead - sleep, now);
 				sleep = Time.Milli(lead);
 			}
