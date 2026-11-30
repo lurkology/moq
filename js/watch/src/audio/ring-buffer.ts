@@ -227,22 +227,22 @@ export class AudioRingBuffer {
 	 * hold in silence until an earlier one comes due. A hold never deepens the ring past its capacity, which the
 	 * overflow path would skip straight back off.
 	 */
-	align(timestamp: Time.Micro, tolerance: Time.Micro): void {
+	align(timestamp: Time.Micro, tolerance: Time.Micro, rate = 1): void {
 		if (!this.#anchored || this.#stalled) return;
 		const target = Math.round(Time.Second.fromMicro(timestamp) * this.rate);
 		const error = target - (this.#readIndex - this.#hold);
 		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) {
-			this.#speed = this.#slew.update(error);
+			this.#speed = rate * this.#slew.update(error);
 			return;
 		}
 
 		this.#slew.reset();
-		this.#speed = 1;
+		this.#speed = rate;
 		if (error > 0) {
 			this.#hold = 0;
-			this.#readIndex = target;
-			// An empty ring, not a negative one: `read` takes WRITE - READ as what it may copy.
-			if (this.#writeIndex < target) this.#writeIndex = target;
+			// Never past what was written: through a gap the playhead waits where the audio stopped, which is where
+			// the clock takes up again once a stall's debt holds it back (see `Sync`).
+			this.#readIndex = Math.max(this.#readIndex, Math.min(target, this.#writeIndex));
 			return;
 		}
 		this.#hold = Math.max(0, Math.min(-error, this.capacity - this.length));

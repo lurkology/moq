@@ -452,21 +452,24 @@ export class SharedRingBuffer {
 	 * hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY and its headroom,
 	 * which the reader would skip straight back off. Main thread only.
 	 */
-	align(timestamp: Time.Micro, tolerance: Time.Micro): void {
+	align(timestamp: Time.Micro, tolerance: Time.Micro, rate = 1): void {
 		if (!this.#anchored || this.stalled) return;
 		const target = (Math.round(Time.Second.fromMicro(timestamp) * this.rate) - this.#anchor) | 0;
 		const read = readOf(Atomics.load(this.#state, 0)) - Atomics.load(this.#control, HOLD);
 		const error = (target - read) | 0;
 		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) {
-			Atomics.store(this.#control, SPEED, speedPpm(this.#slew.update(error)));
+			Atomics.store(this.#control, SPEED, speedPpm(rate * this.#slew.update(error)));
 			return;
 		}
 
 		this.#slew.reset();
-		Atomics.store(this.#control, SPEED, 0);
+		Atomics.store(this.#control, SPEED, speedPpm(rate));
 		if (error > 0) {
 			Atomics.store(this.#control, HOLD, 0);
-			this.#advance(target);
+			// Never past what was written: through a gap the playhead waits where the audio stopped, which is where
+			// the clock takes up again once a stall's debt holds it back (see `Sync`).
+			const write = Atomics.load(this.#control, WRITE);
+			this.#advance(((target - write) | 0) > 0 ? write : target);
 			return;
 		}
 		const room = Atomics.load(this.#control, LATENCY) + headroomSamples(this.rate) - this.length;

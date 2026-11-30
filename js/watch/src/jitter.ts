@@ -26,6 +26,7 @@ const HOLD = 30_000;
 const FAST_ABOVE = 1000;
 const FAST_FORGET = 0.85;
 const FAST_HOLD = 5000;
+const STALL = 500;
 // a climb back over FAST_ABOVE this soon after coming down from it is taken for the same trouble
 const RELAPSE = 60_000;
 // Lateness is measured from the fastest arrival ever, which one burst of early frames (an encoder flushing at
@@ -91,8 +92,8 @@ export class JitterBuffer {
 			this.#floor = Infinity;
 			this.#floorEnd = now + FLOOR_WINDOW;
 		}
-		// a frame this late is a stall, which no buffer worth its latency would cover
-		if (late >= MAX_DELAY) return this.#delay;
+		// a frame this late is a stall, which `Sync` turns into latency it plays off rather than a delay kept for good
+		if (late >= STALL) return this.#delay;
 		if (this.#windowEnd === undefined) this.#windowEnd = now + WINDOW;
 		else if (now >= this.#windowEnd) {
 			this.#commit(now);

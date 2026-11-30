@@ -350,7 +350,9 @@ export class Decoder {
 			effect.get(this.#output) ?? Time.Milli.zero,
 			effect.get(this.sync.out.presentation),
 		);
-		ring.setLatency(ringSamples(ring.rate, Time.Milli.sub(effect.get(this.sync.out.delay), ahead)));
+		// The debt a stall left is audio held up behind the clock, which the ring plays through rather than skips.
+		const latency = Time.Milli.add(effect.get(this.sync.out.delay), effect.get(this.sync.out.debt));
+		ring.setLatency(ringSamples(ring.rate, Time.Milli.sub(latency, ahead)));
 	}
 
 	#runOutput(effect: Effect): void {
@@ -380,13 +382,19 @@ export class Decoder {
 		if (!root || !context || !effect.get(this.in.enabled) || effect.get(this.sync.out.instant)) return;
 		if (effect.get(this.sync.out.buffered)) return;
 
-		effect.interval(() => {
+		const align = () => {
 			const ring = this.#ring;
 			const now = this.sync.now();
 			if (!ring || now === undefined || context.state !== "running") return;
+			// The lead is wall time, which covers `rate` times as much media while the clock runs fast.
+			const rate = this.sync.out.rate.peek();
 			const ahead = Time.Milli.sub(this.#output.peek() ?? Time.Milli.zero, this.sync.out.presentation.peek());
-			ring.align(Time.Micro.fromMilli(Time.Milli.add(now, ahead)), ALIGN_TOLERANCE, context.currentTime);
-		}, ALIGN_EVERY);
+			const target = Time.Micro.fromMilli(Time.Milli.add(now, Time.Milli(ahead * rate)));
+			ring.align(target, ALIGN_TOLERANCE, context.currentTime, rate);
+		};
+		effect.interval(align, ALIGN_EVERY);
+		// A new rate is taken up at once: at the old one the playhead would drift past the tolerance before the next.
+		effect.cleanup(this.sync.out.rate.changed(align));
 	}
 
 	#runDecoder(effect: Effect): void {
@@ -444,7 +452,7 @@ export class Decoder {
 		// TODO include JITTER_UNDERHEAD
 		const consumer = new Container.Consumer(sub, {
 			format,
-			maxAge: this.sync.out.maxAge,
+			maxAge: this.sync.out.backlog,
 		});
 		effect.cleanup(() => consumer.close());
 
@@ -551,7 +559,7 @@ export class Decoder {
 
 		const consumer = new Container.Consumer(sub, {
 			format: new Container.Cmaf.Format(init),
-			maxAge: this.sync.out.maxAge,
+			maxAge: this.sync.out.backlog,
 		});
 		effect.cleanup(() => consumer.close());
 

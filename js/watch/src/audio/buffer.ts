@@ -1,5 +1,6 @@
 import { Time } from "@moq/net";
 import { Effect, type Getter, Signal } from "@moq/signals";
+import { MAX_DEBT } from "../sync";
 import type { Align, Data, InitPost, InitShared, Latency, Reset, State, Truncate } from "./render";
 import { allocSharedRingBuffer, SharedRingBuffer } from "./shared-ring-buffer";
 
@@ -153,9 +154,10 @@ export interface AudioBuffer {
 
 	/**
 	 * Move the playhead to `timestamp`, the sample that should be rendering at context time `at`, when it is
-	 * further than `tolerance` from it: skip ahead, or hold in silence. Does nothing while stalled.
+	 * further than `tolerance` from it: skip ahead, or hold in silence. Does nothing while stalled. In between, it
+	 * plays at `rate`, the clock's own speed.
 	 */
-	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number): void;
+	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number, rate: number): void;
 
 	/**
 	 * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
@@ -231,7 +233,9 @@ class SharedAudioBuffer implements AudioBuffer {
 
 		// The ring holds the latency floor as decoded PCM (headroom above it for overflow). In
 		// buffered mode the lookahead above the floor stays encoded upstream, held back by `wait()`.
-		const capacity = Math.max(rate, latencySamples * 2);
+		// Live, it also has room for the backlog a stall leaves (see `Sync`), so playing it off never resizes it.
+		const backlog = buffered ? 0 : Math.ceil((rate * MAX_DEBT * 1.5) / 1000);
+		const capacity = Math.max(rate, latencySamples * 2) + backlog;
 		this.#backpressure = new Backpressure(buffered, samplesToMicro(latencySamples, rate));
 
 		const init = allocSharedRingBuffer(channels, capacity, rate, buffered);
@@ -279,8 +283,8 @@ class SharedAudioBuffer implements AudioBuffer {
 		this.#ring.truncate(timestamp);
 	}
 
-	align(timestamp: Time.Micro, tolerance: Time.Micro): void {
-		this.#ring.align(timestamp, tolerance);
+	align(timestamp: Time.Micro, tolerance: Time.Micro, _at: number, rate: number): void {
+		this.#ring.align(timestamp, tolerance, rate);
 	}
 
 	reset(): void {
@@ -368,8 +372,8 @@ class PostAudioBuffer implements AudioBuffer {
 		this.#worklet.port.postMessage(msg);
 	}
 
-	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number): void {
-		const msg: Align = { type: "align", timestamp, tolerance, at };
+	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number, rate: number): void {
+		const msg: Align = { type: "align", timestamp, tolerance, at, rate };
 		this.#worklet.port.postMessage(msg);
 	}
 

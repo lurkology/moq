@@ -36,6 +36,27 @@ const FALLBACK_JITTER = Time.Milli(100);
 // frames up to a keyframe interval old, which "adaptive" would count as that late and buffer for.
 const SETTLE = Time.Milli(3000);
 
+// Catch-up. A frame that arrives later than the clock wants it, the first one after a stall, holds the clock back by
+// that much instead of being dropped: the gap turns into latency, a debt, which playback then plays off by running
+// fast, the faster the more there is. Debt that would take longer than CATCH_MAX to play off is skipped instead, and
+// so is one the link never lets shrink.
+const ACCRUE_MIN = 60;
+const CATCH_TAU = 1500;
+const RATE_MIN = 0.02;
+/** The fastest playback runs while it plays off latency a stall left behind. */
+export const MAX_RATE = 1.25;
+const CATCH_MAX = 10_000;
+/** The most latency a stall may leave that is played off rather than skipped, in ms. */
+export const MAX_DEBT = CATCH_MAX * (MAX_RATE - 1);
+const JUMP = MAX_DEBT;
+const CATCH_GIVE_UP = CATCH_MAX * 1.5;
+// "adaptive" learns nothing from what arrives while debt is played off, and for this long after, since the burst that
+// follows a stall would read as punctual
+const CATCH_QUIET = 1000;
+// The rest of a backlog that was skipped arrives late too, and is let go rather than owed.
+const JUMP_QUIET = 2000;
+const RATE_EVERY = 250;
+
 export type SyncInput = {
 	/** How far playback trails the live edge. See {@link Delay}. */
 	delay: Getter<Delay>;
@@ -90,6 +111,19 @@ type SyncOutput = {
 	// How long a video frame takes from coming due to reaching the screen: the wait for an animation frame, the
 	// draw and the compositor's frame. Audio lands that much later to meet it.
 	presentation: Signal<Time.Milli>;
+
+	// How fast the clock runs: 1, or above it while it plays off the latency a stall left (see `debt`).
+	rate: Signal<number>;
+
+	// Latency a stall left behind, which the clock plays off by running at `rate`, as of the last change of `rate`.
+	debt: Signal<Time.Milli>;
+
+	// How many times debt was skipped rather than played off.
+	jumps: Signal<number>;
+
+	// How far back a media consumer may hold frames before it skips them: `maxAge` plus the most debt that is ever
+	// played off rather than skipped, since the frames a stall held up are the ones played through.
+	backlog: Signal<Time.Milli>;
 };
 
 export class Sync {
@@ -104,8 +138,21 @@ export class Sync {
 		maxAge: new Signal<Time.Milli>(Time.Milli.zero),
 		instant: new Signal<boolean>(false),
 		presentation: new Signal<Time.Milli>(Time.Milli.zero),
+		rate: new Signal<number>(1),
+		debt: new Signal<Time.Milli>(Time.Milli.zero),
+		jumps: new Signal<number>(0),
+		backlog: new Signal<Time.Milli>(Time.Milli.zero),
 	};
 	readonly out = readonlys(this.#out);
+
+	// The debt as of `#debtAt`; it shrinks at `rate - 1` from then on (see `#debtNow`).
+	#debt = 0;
+	#debtAt = 0;
+	#rate = 1;
+	// When the current run of debt began, and when the last one was played off.
+	#owingSince: number | undefined;
+	#paidAt = Number.NEGATIVE_INFINITY;
+	#jumpedAt = Number.NEGATIVE_INFINITY;
 
 	// Per-label late-frame tracking: accumulate count and max lateness, flush on recovery.
 	#late = new Map<string, { count: number; maxMs: number }>();
@@ -138,6 +185,64 @@ export class Sync {
 		this.#signals.run(this.#runDelay.bind(this));
 		this.#signals.run(this.#runMaxAge.bind(this));
 		this.#signals.run(this.#runPresentation.bind(this));
+		this.#signals.run(this.#runCatchUp.bind(this));
+	}
+
+	#runCatchUp(effect: Effect): void {
+		// "instant" holds nothing, so it has no clock to hold back; a buffered one plays everything anyway.
+		const instant = effect.get(this.#out.instant);
+		const buffered = effect.get(this.#out.buffered);
+		const maxAge = effect.get(this.#out.maxAge);
+		const catching = !instant && !buffered;
+		this.#out.backlog.set(catching ? Time.Milli.add(maxAge, Time.Milli(JUMP)) : maxAge);
+		if (!catching) {
+			this.#setDebt(0, Time.Milli.now());
+			return;
+		}
+
+		effect.interval(() => {
+			const now = Time.Milli.now();
+			if (this.#owingSince !== undefined && now - this.#owingSince > CATCH_GIVE_UP) {
+				// The link never let it shrink: running fast only ran the buffer dry.
+				this.#jump(now);
+				return;
+			}
+			this.#setDebt(this.#debtNow(now), now);
+		}, RATE_EVERY);
+	}
+
+	#debtNow(now: number): number {
+		return Math.max(0, this.#debt - (this.#rate - 1) * (now - this.#debtAt));
+	}
+
+	// Sets the debt as of `now` and the rate that plays it off.
+	#setDebt(debt: number, now: number): void {
+		if (debt < 5) debt = 0;
+		this.#debt = debt;
+		this.#debtAt = now;
+		if (debt > 0) this.#owingSince ??= now;
+		else if (this.#owingSince !== undefined) {
+			this.#owingSince = undefined;
+			this.#paidAt = now;
+		}
+		this.#rate = debt > 0 ? 1 + Math.min(Math.max(debt / CATCH_TAU, RATE_MIN), MAX_RATE - 1) : 1;
+		this.#out.rate.set(this.#rate);
+		this.#out.debt.set(Time.Milli(Math.round(debt)));
+	}
+
+	#jump(now: number): void {
+		this.#jumpedAt = now;
+		this.#setDebt(0, now);
+		this.#out.jumps.update((jumps) => jumps + 1);
+	}
+
+	// Whether a frame late by `late` ms adds to the debt: not while a track starts over, whose first frames are a
+	// keyframe interval old, nor in a hidden tab, whose throttled timers make everything look late.
+	#accrues(late: number, now: number): boolean {
+		if (late < ACCRUE_MIN || now < this.#settled || now - this.#jumpedAt < JUMP_QUIET) return false;
+		if (typeof document !== "undefined" && document.hidden) return false;
+		if (this.in.delay.peek() === "instant" || this.#out.buffered.peek()) return false;
+		return true;
 	}
 
 	/** Include a decoder's rendition delay in the "auto" playback clock until disposed. */
@@ -279,6 +384,7 @@ export class Sync {
 		// A hidden tab's throttled main thread makes every frame look late.
 		if (reference === undefined || now < this.#settled || (typeof document !== "undefined" && document.hidden))
 			return;
+		if (this.#rate > 1 || now - this.#paidAt < CATCH_QUIET) return;
 
 		jitter.add(Time.Milli.sub(Time.Milli.sub(now, timestamp), reference), now);
 		const lift = jitter.takeLift();
@@ -307,7 +413,15 @@ export class Sync {
 		// NOTE: We check here instead of in `wait()` so we can identify when frames are received late.
 		// Otherwise, chained `wait()` calls would cause a false-positive during CPU starvation.
 		const delay = this.#out.delay.peek();
-		const sleep = Time.Milli.add(Time.Milli.sub(currentRef, ref), delay);
+		const debt = this.#debtNow(now);
+		let sleep = Time.Milli.add(Time.Milli.sub(currentRef, ref), Time.Milli(delay + debt));
+		if (sleep < 0 && this.#accrues(-sleep, now)) {
+			if (debt - sleep > JUMP) this.#jump(now);
+			else {
+				this.#setDebt(debt - sleep, now);
+				sleep = Time.Milli.zero;
+			}
+		}
 		if (sleep < 0) {
 			const entry = this.#late.get(label);
 			if (entry) {
@@ -331,8 +445,10 @@ export class Sync {
 
 		// Frame is earlier (more lookahead). `sleep` is how far ahead of the playhead keeping the
 		// anchor would put it.
+		// Measured without the debt, which is latency being played off, not lookahead. Within budget, the buffer
+		// grows instead of skipping ahead.
 		const cap = this.#out.maxAge.peek();
-		if (sleep <= cap) return; // within budget: let the buffer grow instead of skipping ahead
+		if (Time.Milli.add(Time.Milli.sub(currentRef, ref), delay) <= cap) return;
 
 		// Over the cap: re-anchor down so the resulting lookahead is exactly the cap.
 		this.#out.reference.set(Time.Milli.add(ref, Time.Milli.sub(cap, delay)));
@@ -344,6 +460,7 @@ export class Sync {
 	reset(): void {
 		this.#out.reference.set(undefined);
 		this.#late.clear();
+		this.#setDebt(0, Time.Milli.now());
 	}
 
 	// The PTS that should be rendering right now, derived from the reference + buffer.
@@ -351,7 +468,8 @@ export class Sync {
 	now(): Time.Milli | undefined {
 		const reference = this.#out.reference.peek();
 		if (reference === undefined) return undefined;
-		return Time.Milli.sub(Time.Milli.sub(Time.Milli.now(), reference), this.#out.delay.peek());
+		const now = Time.Milli.now();
+		return Time.Milli(now - reference - this.#out.delay.peek() - this.#debtNow(now));
 	}
 
 	// Sleep until it's time to render this frame.
@@ -377,7 +495,9 @@ export class Sync {
 			const currentRef = this.#out.reference.peek();
 			if (currentRef === undefined) return;
 
-			const sleep = Time.Milli.add(Time.Milli.sub(currentRef, ref), this.#out.delay.peek());
+			// The clock runs at `rate`, so media time comes due that much sooner.
+			const ahead = Time.Milli.sub(currentRef, ref) + this.#out.delay.peek() + this.#debtNow(now);
+			const sleep = ahead / this.#rate;
 			if (sleep <= 0) return;
 
 			// Skip setTimeout for small sleeps; the timer resolution (~4ms) would overshoot.
@@ -402,6 +522,7 @@ export class Sync {
 				this.in.delay.changed(() => wake(false)),
 				this.#out.delay.changed(() => wake(false)),
 				this.#out.reference.changed(() => wake(false)),
+				this.#out.rate.changed(() => wake(false)),
 			];
 		});
 	}

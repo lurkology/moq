@@ -44,6 +44,8 @@ export interface Align {
 	tolerance: Time.Micro;
 	// The context time `timestamp` was taken at; the worklet moves it on by however long the message took.
 	at: number;
+	// How fast the clock runs.
+	rate: number;
 }
 
 /** Audio samples sent via postMessage (fallback path only). */

@@ -33,8 +33,8 @@ class Render extends AudioWorkletProcessor {
 			} else if (msg.type === "align") {
 				// Only meaningful in post mode; shared mode aligns via the control array.
 				if (this.#backend instanceof AudioRingBuffer) {
-					const late = Math.max(0, currentTime - msg.at) * 1_000_000;
-					this.#backend.align((msg.timestamp + late) as Time.Micro, msg.tolerance);
+					const late = Math.max(0, currentTime - msg.at) * 1_000_000 * msg.rate;
+					this.#backend.align((msg.timestamp + late) as Time.Micro, msg.tolerance, msg.rate);
 				}
 			} else if (msg.type === "truncate") {
 				// Only meaningful in post mode; shared mode truncates via the control array.
