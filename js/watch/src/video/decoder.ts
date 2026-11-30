@@ -215,7 +215,9 @@ export class Decoder {
 			if (!pending) return;
 
 			const current = effect.get(this.#active);
-			if (current) {
+			// A starved rendition holds the link the new one needs to start: its subscription goes at once, and the
+			// last picture stays up until the new one's first frame.
+			if (current && !effect.get(this.#out.stalled)) {
 				// A zero timestamp is a rendered frame, not a missing one.
 				const pendingTimestamp = effect.get(pending.timestamp);
 				if (pendingTimestamp === undefined) return;
