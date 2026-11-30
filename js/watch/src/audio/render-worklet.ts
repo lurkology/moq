@@ -1,3 +1,4 @@
+import type { Time } from "@moq/net";
 import type { Message, State } from "./render";
 import { AudioRingBuffer } from "./ring-buffer";
 import { SharedRingBuffer } from "./shared-ring-buffer";
@@ -29,6 +30,12 @@ class Render extends AudioWorkletProcessor {
 			} else if (msg.type === "latency") {
 				// Only meaningful in post mode.
 				if (this.#backend instanceof AudioRingBuffer) this.#backend.resize(msg.latency);
+			} else if (msg.type === "align") {
+				// Only meaningful in post mode; shared mode aligns via the control array.
+				if (this.#backend instanceof AudioRingBuffer) {
+					const late = Math.max(0, currentTime - msg.at) * 1_000_000;
+					this.#backend.align((msg.timestamp + late) as Time.Micro, msg.tolerance);
+				}
 			} else if (msg.type === "truncate") {
 				// Only meaningful in post mode; shared mode truncates via the control array.
 				if (this.#backend instanceof AudioRingBuffer) this.#backend.truncate(msg.timestamp);

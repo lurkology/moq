@@ -6,7 +6,9 @@ const LATENCY = 1;
 const STALLED = 2;
 // Timeline identity changes only on re-anchor, independently of the packed mutation epoch.
 const TIMELINE = 3;
-const CONTROL_SLOTS = 4;
+// Samples of silence the reader plays before reading on, set by `align` to let the clock catch up.
+const HOLD = 4;
+const CONTROL_SLOTS = 5;
 
 /**
  * The playhead and its mutation epoch, packed into one 64-bit word: epoch in the high
@@ -329,6 +331,14 @@ export class SharedRingBuffer {
 		// later exchange could not tell them apart. Render the quantum as silence instead.
 		if (retreating(state)) return 0;
 
+		const hold = Atomics.load(this.#control, HOLD);
+		if (hold > 0) {
+			// Clamped rather than subtracted: `align` may have set a new hold since the load.
+			Atomics.compareExchange(this.#control, HOLD, hold, Math.max(0, hold - output[0].length));
+			for (const channel of output) channel.fill(0);
+			return output[0].length;
+		}
+
 		let read = readOf(state);
 		const write = Atomics.load(this.#control, WRITE);
 		const latency = Atomics.load(this.#control, LATENCY);
@@ -400,6 +410,27 @@ export class SharedRingBuffer {
 	}
 
 	/**
+	 * Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or
+	 * hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY, which the reader
+	 * would skip straight back off. Main thread only.
+	 */
+	align(timestamp: Time.Micro, tolerance: Time.Micro): void {
+		if (!this.#anchored || this.stalled) return;
+		const target = (Math.round(Time.Second.fromMicro(timestamp) * this.rate) - this.#anchor) | 0;
+		const read = readOf(Atomics.load(this.#state, 0)) - Atomics.load(this.#control, HOLD);
+		const error = (target - read) | 0;
+		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) return;
+
+		if (error > 0) {
+			Atomics.store(this.#control, HOLD, 0);
+			this.#advance(target);
+			return;
+		}
+		const room = Atomics.load(this.#control, LATENCY) - this.length;
+		Atomics.store(this.#control, HOLD, Math.max(0, Math.min(-error, room)));
+	}
+
+	/**
 	 * Drop buffered samples at or after `timestamp`, keeping whatever is already due.
 	 * Main thread only.
 	 *
@@ -434,6 +465,7 @@ export class SharedRingBuffer {
 	reset(): void {
 		this.#anchored = false;
 		Atomics.store(this.#control, STALLED, 1);
+		Atomics.store(this.#control, HOLD, 0);
 		const write = Atomics.load(this.#control, WRITE);
 		const state = Atomics.load(this.#state, 0);
 		Atomics.store(this.#state, 0, pack(epochOf(state), write));
@@ -481,6 +513,7 @@ export class SharedRingBuffer {
 		Atomics.store(dst.#control, WRITE, write);
 		Atomics.store(dst.#control, LATENCY, latency);
 		Atomics.store(dst.#control, STALLED, stalled);
+		Atomics.store(dst.#control, HOLD, Atomics.load(this.#control, HOLD));
 
 		// Carry the unwrapped playhead over, rebased onto dst's READ. Fold the same `read`
 		// snapshot the copy used so both sides agree on one observation; `copyStart` is at or

@@ -2,7 +2,7 @@ import type { Time } from "@moq/net";
 import type { SharedRingBufferInit } from "./shared-ring-buffer";
 
 /** Everything the main thread sends the render worklet over its port. */
-export type Message = InitShared | InitPost | Data | Latency | Reset | Truncate;
+export type Message = InitShared | InitPost | Data | Latency | Reset | Truncate | Align;
 export type ToMain = State;
 
 /** Init message when SharedArrayBuffer is available. */
@@ -35,6 +35,15 @@ export interface Reset {
 export interface Truncate {
 	type: "truncate";
 	timestamp: Time.Micro;
+}
+
+/** Move the playhead to where the clock wants it (fallback path only; the shared path aligns via Atomics). */
+export interface Align {
+	type: "align";
+	timestamp: Time.Micro;
+	tolerance: Time.Micro;
+	// The context time `timestamp` was taken at; the worklet moves it on by however long the message took.
+	at: number;
 }
 
 /** Audio samples sent via postMessage (fallback path only). */

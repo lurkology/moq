@@ -109,6 +109,7 @@ export class Sync {
 	// Avoids inflating jitter due to bufferbloat.
 	#minRtt: number | undefined;
 	#media = new Signal<{ jitter: Getter<Time.Milli | undefined> }[]>([]);
+	#outputs = new Signal<{ latency: Getter<Time.Milli | undefined> }[]>([]);
 
 	// "adaptive" only: what arrival has taught, the floor it puts under the delay, and when the
 	// settle window after a restart ends.
@@ -137,6 +138,17 @@ export class Sync {
 		const registered = { jitter };
 		this.#media.update((media) => [...media, registered]);
 		return () => this.#media.update((media) => media.filter((candidate) => candidate !== registered));
+	}
+
+	/**
+	 * Include an output's own latency (an audio device's) in the "auto" and "adaptive" delay until disposed. That
+	 * output is expected to play that much ahead of {@link now}, so it lands when the picture does without eating
+	 * into the delay that absorbs network jitter.
+	 */
+	registerOutput(latency: Getter<Time.Milli | undefined>): Dispose {
+		const registered = { latency };
+		this.#outputs.update((outputs) => [...outputs, registered]);
+		return () => this.#outputs.update((outputs) => outputs.filter((candidate) => candidate !== registered));
 	}
 
 	// Derive `buffered` / `maxAge` from the resolved delay and the configured lookahead.
@@ -207,10 +219,16 @@ export class Sync {
 			media = Time.Milli.max(media, effect.get(registered.jitter) ?? Time.Milli.zero);
 		}
 
+		let output = Time.Milli.zero;
+		for (const registered of effect.get(this.#outputs)) {
+			output = Time.Milli.max(output, effect.get(registered.latency) ?? Time.Milli.zero);
+		}
+
 		// "auto" includes the rendition's own delay; "instant" holds nothing at all.
 		const instant = configured === "instant";
 		let delay = instant ? Time.Milli.zero : Time.Milli.add(media, jitter);
 		if (configured === "adaptive") delay = Time.Milli.max(delay, effect.get(this.#target));
+		if (!instant) delay = Time.Milli.add(delay, output);
 		this.#out.delay.set(delay);
 	}
 

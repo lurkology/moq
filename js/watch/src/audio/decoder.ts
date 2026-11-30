@@ -68,6 +68,16 @@ function opusFrames(packet: Uint8Array): { frame: number; count: number } | unde
 // Chrome, passes through from the container to the decoded audio.
 const CONTIGUOUS = 2000 as Time.Micro;
 
+// How far the playhead may sit from the clock before it skips or holds to meet it. Every correction is heard, and
+// lip sync is hard to notice inside about this much.
+const ALIGN_TOLERANCE = 30_000 as Time.Micro;
+const ALIGN_EVERY = 250;
+
+// The device's latency is read again this often, since it changes with the output, and taken up only when it
+// moved this far: every change of the delay is heard.
+const OUTPUT_POLL = 1000;
+const OUTPUT_STEP = Time.Milli(10);
+
 export type DecoderInput = {
 	// Whether to download the audio track. Defaults to true.
 	enabled: Getter<boolean>;
@@ -155,6 +165,10 @@ export class Decoder {
 
 	#retry = new Retry();
 
+	// How long a sample takes from the worklet to the speaker, while audio plays. Sync delays the picture by it and
+	// the ring plays that far ahead of the clock.
+	#output = new Signal<Time.Milli | undefined>(undefined);
+
 	// Bumped to build the audio graph again, when the watchdog finds it wedged.
 	#rebuild = new Signal(0);
 
@@ -175,6 +189,7 @@ export class Decoder {
 		this.source = props.source;
 		this.sync = props.sync;
 		this.#signals.cleanup(this.sync.register(this.source.out.jitter));
+		this.#signals.cleanup(this.sync.registerOutput(this.#output));
 		this.#identity = this.#signals.computed((effect) => {
 			const config = effect.get(this.source.out.config);
 			return config ? playbackIdentity(config) : undefined;
@@ -187,6 +202,8 @@ export class Decoder {
 		this.#signals.run(this.#runWorklet.bind(this));
 		this.#signals.run(this.#runEnabled.bind(this));
 		this.#signals.run(this.#runLatency.bind(this));
+		this.#signals.run(this.#runOutput.bind(this));
+		this.#signals.run(this.#runAlign.bind(this));
 		this.#signals.run(this.#runDecoder.bind(this));
 		this.#signals.run(this.#runWatchdog.bind(this));
 	}
@@ -329,8 +346,42 @@ export class Decoder {
 
 		// A rise parks playback until the ring refills to the new floor, which is what keeps audio in
 		// step with video. A catalog's jitter estimate can rise a millisecond at a time.
-		const delay = effect.get(this.sync.out.delay);
+		const delay = Time.Milli.sub(effect.get(this.sync.out.delay), effect.get(this.#output) ?? Time.Milli.zero);
 		ring.setLatency(ringSamples(ring.rate, delay));
+	}
+
+	#runOutput(effect: Effect): void {
+		const context = effect.get(this.#out.context);
+		if (!context || !effect.get(this.in.enabled) || effect.get(this.sync.out.instant)) return;
+		if (effect.get(this.sync.out.buffered)) return;
+
+		const read = () => {
+			// Safari has no outputLatency; baseLatency is the worklet's own share either way.
+			const latency = Time.Milli(((context.outputLatency || 0) + (context.baseLatency || 0)) * 1000);
+			const current = this.#output.peek();
+			if (current === undefined || Math.abs(latency - current) >= OUTPUT_STEP) this.#output.set(latency);
+		};
+		read();
+		effect.interval(read, OUTPUT_POLL);
+		effect.cleanup(() => this.#output.set(undefined));
+	}
+
+	// The ring plays at a depth behind the newest audio received, while the picture keeps to the clock, which runs
+	// from the earliest anything ever arrived. Audio arriving later than video, a rise of the adaptive delay, or an
+	// underrun all leave the two apart, so the playhead is brought back to the clock whenever it strays.
+	#runAlign(effect: Effect): void {
+		const root = effect.get(this.#out.root);
+		const context = effect.get(this.#out.context);
+		if (!root || !context || !effect.get(this.in.enabled) || effect.get(this.sync.out.instant)) return;
+		if (effect.get(this.sync.out.buffered)) return;
+
+		effect.interval(() => {
+			const ring = this.#ring;
+			const now = this.sync.now();
+			if (!ring || now === undefined || context.state !== "running") return;
+			const ahead = this.#output.peek() ?? Time.Milli.zero;
+			ring.align(Time.Micro.fromMilli(Time.Milli.add(now, ahead)), ALIGN_TOLERANCE, context.currentTime);
+		}, ALIGN_EVERY);
 	}
 
 	#runDecoder(effect: Effect): void {

@@ -40,6 +40,14 @@ const CATCH_UP = Time.Milli(3000);
 const LAG = Time.Milli(1000);
 const LAG_FOR = Time.Milli(1000);
 
+// Video this far behind the playhead is behind the audio too. A decoder about as fast as real time never works off
+// the backlog it joined with, so one that stays this far behind for `DRIFT_FOR`, and won't close the gap within
+// twice that, starts again from the next group. Once per `DRIFT_EVERY`: a decoder that is behind again by then is
+// slower than real time, which `LAG` handles.
+const DRIFT = Time.Milli(150);
+const DRIFT_FOR = Time.Milli(1000);
+const DRIFT_EVERY = Time.Milli(10000);
+
 export type DecoderInput = {
 	/** Whether to download the video track. Defaults to true; the parent may wire it from the renderer's output. */
 	enabled: Getter<boolean>;
@@ -343,6 +351,9 @@ class DecoderTrack {
 	// The first frame of the subscription's second group. The first is the backlog a subscription starts with, which
 	// even a decoder faster than real time takes a while to work off.
 	#judgeFrom: Time.Milli | undefined;
+	// When decoded frames first fell `DRIFT` behind, and how far, and when the last drift skip was.
+	#drift: { at: Time.Milli; lag: Time.Milli } | undefined;
+	#drifted = Number.NEGATIVE_INFINITY;
 
 	#signals = new Effect();
 
@@ -364,6 +375,7 @@ class DecoderTrack {
 		this.#skipThrough = undefined;
 		this.#behind = undefined;
 		this.#judgeFrom = undefined;
+		this.#drift = undefined;
 		// A subscription starts from the last keyframe, whose frames would all look late to "adaptive".
 		this.sync.settle();
 		const sub = subscribeMedia(effect, {
@@ -395,6 +407,10 @@ class DecoderTrack {
 
 					if (this.#lagging(timestamp)) {
 						this.lagged.update((count) => count + 1);
+						this.skipBacklog();
+						return;
+					}
+					if (this.#drifting(timestamp)) {
 						this.skipBacklog();
 						return;
 					}
@@ -651,6 +667,28 @@ class DecoderTrack {
 		const gained = this.#behind.lag - lag;
 		this.#behind = gained > LAG_FOR / 2 ? { at, lag } : undefined;
 		return this.#behind === undefined;
+	}
+
+	#drifting(timestamp: Time.Milli): boolean {
+		const now = this.sync.now();
+		if (now === undefined || this.#skipThrough !== undefined) return false;
+		if (this.#judgeFrom === undefined || timestamp < this.#judgeFrom) return false;
+		const lag = Time.Milli.sub(now, timestamp);
+		const at = Time.Milli.now();
+		if (lag < DRIFT || at - this.#drifted < DRIFT_EVERY) {
+			this.#drift = undefined;
+			return false;
+		}
+		if (!this.#drift) {
+			this.#drift = { at, lag };
+			return false;
+		}
+		if (at - this.#drift.at < DRIFT_FOR) return false;
+		const rate = (this.#drift.lag - lag) / (at - this.#drift.at);
+		this.#drift = undefined;
+		if (rate * 2 * DRIFT_FOR >= lag) return false;
+		this.#drifted = at;
+		return true;
 	}
 
 	#fed(group: number, timestamp: Time.Milli): void {

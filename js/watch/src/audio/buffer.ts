@@ -1,6 +1,6 @@
 import { Time } from "@moq/net";
 import { Effect, type Getter, Signal } from "@moq/signals";
-import type { Data, InitPost, InitShared, Latency, Reset, State, Truncate } from "./render";
+import type { Align, Data, InitPost, InitShared, Latency, Reset, State, Truncate } from "./render";
 import { allocSharedRingBuffer, SharedRingBuffer } from "./shared-ring-buffer";
 
 /**
@@ -152,6 +152,12 @@ export interface AudioBuffer {
 	truncate(timestamp: Time.Micro): void;
 
 	/**
+	 * Move the playhead to `timestamp`, the sample that should be rendering at context time `at`, when it is
+	 * further than `tolerance` from it: skip ahead, or hold in silence. Does nothing while stalled.
+	 */
+	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number): void;
+
+	/**
 	 * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
 	 * applies backpressure: it stays pending while decoding `timestamp` would run more than the latency
 	 * floor ahead of the playhead, so the caller holds the (encoded) frame instead of decoding it too
@@ -273,6 +279,10 @@ class SharedAudioBuffer implements AudioBuffer {
 		this.#ring.truncate(timestamp);
 	}
 
+	align(timestamp: Time.Micro, tolerance: Time.Micro): void {
+		this.#ring.align(timestamp, tolerance);
+	}
+
 	reset(): void {
 		this.#ring.reset();
 		this.#backpressure.reset();
@@ -355,6 +365,11 @@ class PostAudioBuffer implements AudioBuffer {
 
 	truncate(timestamp: Time.Micro): void {
 		const msg: Truncate = { type: "truncate", timestamp };
+		this.#worklet.port.postMessage(msg);
+	}
+
+	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number): void {
+		const msg: Align = { type: "align", timestamp, tolerance, at };
 		this.#worklet.port.postMessage(msg);
 	}
 

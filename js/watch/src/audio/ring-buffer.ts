@@ -15,6 +15,8 @@ export class AudioRingBuffer {
 	#latencySamples: number;
 	// Whether the read/write indices have been anchored to the first inserted sample.
 	#anchored = false;
+	// Samples of silence to play before reading on, set by `align`.
+	#hold = 0;
 
 	constructor(props: {
 		rate: number;
@@ -210,8 +212,30 @@ export class AudioRingBuffer {
 		this.#writeIndex = Math.max(target, this.#readIndex);
 	}
 
+	/**
+	 * Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or
+	 * hold in silence until an earlier one comes due. A hold never deepens the ring past the latency floor, which
+	 * the overflow path would skip straight back off.
+	 */
+	align(timestamp: Time.Micro, tolerance: Time.Micro): void {
+		if (!this.#anchored || this.#stalled) return;
+		const target = Math.round(Time.Second.fromMicro(timestamp) * this.rate);
+		const error = target - (this.#readIndex - this.#hold);
+		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) return;
+
+		if (error > 0) {
+			this.#hold = 0;
+			this.#readIndex = target;
+			// An empty ring, not a negative one: `read` takes WRITE - READ as what it may copy.
+			if (this.#writeIndex < target) this.#writeIndex = target;
+			return;
+		}
+		this.#hold = Math.max(0, Math.min(-error, this.#latencySamples - this.length));
+	}
+
 	// Flush all buffered samples and re-stall, ready to anchor the next utterance.
 	reset(): void {
+		this.#hold = 0;
 		this.#readIndex = 0;
 		this.#writeIndex = 0;
 		this.#stalled = true;
@@ -221,6 +245,12 @@ export class AudioRingBuffer {
 	read(output: Float32Array[]): number {
 		if (output.length !== this.channels) throw new Error("wrong number of channels");
 		if (this.#stalled) return 0;
+
+		if (this.#hold > 0) {
+			this.#hold = Math.max(0, this.#hold - output[0].length);
+			for (const channel of output) channel.fill(0);
+			return output[0].length;
+		}
 
 		const samples = Math.min(this.#writeIndex - this.#readIndex, output[0].length);
 		if (samples === 0) return 0;
