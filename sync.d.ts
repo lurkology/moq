@@ -43,6 +43,7 @@ type SyncOutput = {
     buffered: Signal<boolean>;
     maxAge: Signal<Time.Milli>;
     instant: Signal<boolean>;
+    presentation: Signal<Time.Milli>;
 };
 export declare class Sync {
     #private;
@@ -51,6 +52,14 @@ export declare class Sync {
     constructor(props?: Inputs<SyncInput>);
     /** Include a decoder's rendition delay in the "auto" playback clock until disposed. */
     register(jitter: Getter<Time.Milli | undefined>): Dispose;
+    /**
+     * Include an output's own latency (an audio device's) in the "auto" and "adaptive" delay until disposed. That
+     * output is expected to play that much ahead of {@link now}, so it lands when the picture does without eating
+     * into the delay that absorbs network jitter.
+     */
+    registerOutput(latency: Getter<Time.Milli | undefined>): Dispose;
+    /** Include a renderer's presentation latency in {@link SyncOutput.presentation} until disposed. */
+    registerPresentation(latency: Getter<Time.Milli | undefined>): Dispose;
     received(timestamp: Time.Milli, label?: string): void;
     /**
      * Hold "adaptive" learning for a while: call when a track starts over (after a pause, or for

@@ -51,6 +51,12 @@ export declare class SharedRingBuffer {
      */
     setLatency(samples: number): void;
     /**
+     * Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or
+     * hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY, which the reader
+     * would skip straight back off. Main thread only.
+     */
+    align(timestamp: Time.Micro, tolerance: Time.Micro): void;
+    /**
      * Drop buffered samples at or after `timestamp`, keeping whatever is already due.
      * Main thread only.
      *

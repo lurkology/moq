@@ -27,6 +27,11 @@ export interface AudioBuffer {
      */
     truncate(timestamp: Time.Micro): void;
     /**
+     * Move the playhead to `timestamp`, the sample that should be rendering at context time `at`, when it is
+     * further than `tolerance` from it: skip ahead, or hold in silence. Does nothing while stalled.
+     */
+    align(timestamp: Time.Micro, tolerance: Time.Micro, at: number): void;
+    /**
      * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
      * applies backpressure: it stays pending while decoding `timestamp` would run more than the latency
      * floor ahead of the playhead, so the caller holds the (encoded) frame instead of decoding it too

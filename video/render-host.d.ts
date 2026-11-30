@@ -1,12 +1,13 @@
 import type * as Catalog from "@moq/hang/catalog";
+import type { Size } from "./backing";
 /** Messages from a {@link RenderHost} to its worker. */
 export type Message = {
     type: "init";
     canvas: OffscreenCanvas;
 } | {
     type: "resize";
-    width: number;
-    height: number;
+    display: Size;
+    box?: Size;
 } | {
     type: "clear";
 } | {
@@ -31,11 +32,12 @@ export declare class RenderHost {
      * canvas already has a context of its own, so the caller draws on the main thread.
      */
     static for(canvas: HTMLCanvasElement): RenderHost | undefined;
-    get width(): number;
-    get height(): number;
-    resize(width: number, height: number): void;
+    /** Sizes the canvas for a `display` picture shown in `box`, in device pixels; the worker picks the scale. */
+    resize(display: Size, box?: Size): void;
+    /** Called with how long each frame took from coming due (`performance.now()`, given to {@link draw}) to drawn. */
+    set ondrawn(callback: ((ms: number) => void) | undefined);
     /** Takes ownership of `frame`. */
-    draw(frame: VideoFrame, video?: Catalog.Video): void;
+    draw(frame: VideoFrame, video?: Catalog.Video, due?: number): void;
     clear(): void;
 }
 //# sourceMappingURL=render-host.d.ts.map
