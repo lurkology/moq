@@ -1,4 +1,5 @@
 import { Time } from "@moq/net";
+export declare function headroomSamples(rate: number): number;
 /**
  * The ring depth for a target delay, floored at one AudioWorklet render quantum.
  *

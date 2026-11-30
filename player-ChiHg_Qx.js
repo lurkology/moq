@@ -6,16 +6,16 @@ import * as u from "@moq/hang/container";
 import * as d from "@moq/hang/util";
 import * as f from "@moq/json";
 import * as p from "@moq/msf";
-import { CaptionsRenderer as ee, VTTCue as m, parseText as h } from "media-captions";
+import { CaptionsRenderer as m, VTTCue as h, parseText as g } from "media-captions";
 //#region src/base64.ts
-function g(e) {
+function _(e) {
 	let t = atob(e), n = new Uint8Array(t.length);
 	for (let e = 0; e < t.length; e++) n[e] = t.charCodeAt(e);
 	return n;
 }
 //#endregion
 //#region src/media.ts
-function _(e, t) {
+function v(e, t) {
 	if (e.get(t.broadcast.closed) !== void 0) return;
 	let n = t.broadcast.track(t.track).subscribe({
 		priority: t.priority,
@@ -28,7 +28,7 @@ function _(e, t) {
 		});
 	}), n;
 }
-async function v(e) {
+async function y(e) {
 	try {
 		return await e.next();
 	} catch (e) {
@@ -37,40 +37,92 @@ async function v(e) {
 		return;
 	}
 }
-var y = 250, te = 4e3, b = class {
+var b = 250, ee = 4e3, x = class {
 	count = new a(0);
-	#e = y;
+	#e = b;
 	ok() {
-		this.#e = y;
+		this.#e = b;
 	}
 	schedule(e, t) {
 		if (e.abort.aborted) return;
 		let n = this.#e;
-		this.#e = Math.min(n * 2, te), console.debug(`${t}: subscription over, subscribing again in ${n}ms`), e.timer(() => this.count.update((e) => e + 1), n);
+		this.#e = Math.min(n * 2, ee), console.debug(`${t}: subscription over, subscribing again in ${n}ms`), e.timer(() => this.count.update((e) => e + 1), n);
 	}
-}, x = 0, S = 1, C = 2, w = 3, T = 4, ne = 5, re = 4294967295n;
-function E(e, t) {
+}, te = 128;
+function ne(e) {
+	return Math.ceil(e / 4);
+}
+function re(e, t) {
+	return Math.max(te, Math.ceil(e * r.Second.fromMilli(t)));
+}
+//#endregion
+//#region src/audio/slew.ts
+var ie = .003, ae = .25, oe = .006, se = .001, ce = class {
+	#e;
+	#t;
+	#n = 1;
+	constructor(e) {
+		this.#e = e;
+	}
+	update(e) {
+		this.#t = this.#t === void 0 ? e : this.#t + ae * (e - this.#t);
+		let t = this.#t / this.#e;
+		return Math.abs(t) > oe ? this.#n = 1 + Math.sign(t) * ie : (Math.abs(t) < se || Math.sign(t) !== Math.sign(this.#n - 1)) && (this.#n = 1), this.#n;
+	}
+	reset() {
+		this.#t = void 0, this.#n = 1;
+	}
+};
+function le(e) {
+	return Math.round((e - 1) * 1e6);
+}
+function ue(e, t, n) {
+	if (t === 1) {
+		let t = Math.round(e + n);
+		return {
+			step: (t - e) / n,
+			consumed: t,
+			phase: 0
+		};
+	}
+	let r = e + n * t, i = Math.floor(r);
+	return {
+		step: t,
+		consumed: i,
+		phase: r - i
+	};
+}
+function de(e, t, n, r, i, a) {
+	for (let o = 0; o < a.length; o++) {
+		let s = r + o * i, c = Math.floor(s), l = s - c, u = n + c, d = e[t(u - 1)], f = e[t(u)], p = e[t(u + 1)], m = e[t(u + 2)];
+		a[o] = f + .5 * l * (p - d + l * (2 * d - 5 * f + 4 * p - m + l * (3 * (f - p) + m - d)));
+	}
+}
+//#endregion
+//#region src/audio/shared-ring-buffer.ts
+var S = 0, C = 1, w = 2, T = 3, E = 4, D = 5, fe = 6, pe = 4294967295n;
+function O(e, t) {
 	return BigInt(e >>> 0) << 32n | BigInt(t >>> 0);
 }
-function D(e) {
+function k(e) {
 	return Number(e >> 32n) | 0;
 }
-function ie(e) {
-	return !!(D(e) & 1);
+function me(e) {
+	return !!(k(e) & 1);
 }
-function O(e) {
-	return Number(e & re) | 0;
+function A(e) {
+	return Number(e & pe) | 0;
 }
-function ae(e) {
+function he(e) {
 	return e <= 1 ? 1 : 1 << 32 - Math.clz32(e - 1);
 }
-function oe(e, t, n, r = !1) {
+function ge(e, t, n, r = !1) {
 	if (e <= 0) throw Error("invalid channels");
 	if (t <= 0 || t > 2 ** 30) throw Error("invalid capacity");
 	if (n <= 0) throw Error("invalid sample rate");
-	t = ae(t);
-	let i = new SharedArrayBuffer(e * t * Float32Array.BYTES_PER_ELEMENT), a = new SharedArrayBuffer(ne * Int32Array.BYTES_PER_ELEMENT), o = new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT), s = new Int32Array(a);
-	return Atomics.store(s, C, 1), {
+	t = he(t);
+	let i = new SharedArrayBuffer(e * t * Float32Array.BYTES_PER_ELEMENT), a = new SharedArrayBuffer(fe * Int32Array.BYTES_PER_ELEMENT), o = new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT), s = new Int32Array(a);
+	return Atomics.store(s, w, 1), {
 		channels: e,
 		capacity: t,
 		rate: n,
@@ -80,13 +132,13 @@ function oe(e, t, n, r = !1) {
 		buffered: r
 	};
 }
-function se(e, t) {
+function j(e, t) {
 	return (e - t | 0) > 0 ? e : t;
 }
-function k(e, t) {
+function M(e, t) {
 	return e & t - 1;
 }
-var ce = class e {
+var _e = class e {
 	channels;
 	capacity;
 	rate;
@@ -99,32 +151,35 @@ var ce = class e {
 	#i = 0;
 	#a = 0;
 	#o = 0;
+	#s;
+	#c = 0;
+	#l = (e) => M(e, this.capacity);
 	constructor(e, t) {
-		this.channels = e.channels, this.capacity = e.capacity, this.rate = e.rate, this.buffered = e.buffered, this.init = e, this.#e = new Int32Array(e.control), this.#t = new BigInt64Array(e.state), this.#n = [];
+		this.channels = e.channels, this.capacity = e.capacity, this.rate = e.rate, this.buffered = e.buffered, this.init = e, this.#s = new ce(e.rate), this.#e = new Int32Array(e.control), this.#t = new BigInt64Array(e.state), this.#n = [];
 		for (let t = 0; t < this.channels; t++) this.#n.push(new Float32Array(e.samples, t * this.capacity * Float32Array.BYTES_PER_ELEMENT, this.capacity));
-		t !== void 0 && this.#s(t);
+		t !== void 0 && this.#u(t);
 	}
-	#s(e) {
+	#u(e) {
 		if (e.channels !== this.channels || e.rate !== this.rate) return;
-		let t = Atomics.load(e.#e, w), n = Atomics.load(e.#t, 0);
+		let t = Atomics.load(e.#e, T), n = Atomics.load(e.#t, 0);
 		for (;;) {
 			let e = Atomics.load(this.#t, 0);
-			if (Atomics.load(this.#e, w) !== t || (O(n) - O(e) | 0) <= 0) return;
-			let r = E(D(e), O(n));
+			if (Atomics.load(this.#e, T) !== t || (A(n) - A(e) | 0) <= 0) return;
+			let r = O(k(e), A(n));
 			if (Atomics.compareExchange(this.#t, 0, e, r) === e) return;
 		}
 	}
-	#c(e) {
+	#d(e) {
 		for (;;) {
 			let t = Atomics.load(this.#t, 0);
-			if ((e - O(t) | 0) <= 0) return;
-			let n = E(D(t), e);
+			if ((e - A(t) | 0) <= 0) return;
+			let n = O(k(t), e);
 			if (Atomics.compareExchange(this.#t, 0, t, n) === t) return;
 		}
 	}
-	#l(e) {
+	#f(e) {
 		for (;;) {
-			let t = Atomics.load(this.#t, 0), n = E(D(t) + e | 0, O(t));
+			let t = Atomics.load(this.#t, 0), n = O(k(t) + e | 0, A(t));
 			if (Atomics.compareExchange(this.#t, 0, t, n) === t) return;
 		}
 	}
@@ -133,124 +188,141 @@ var ce = class e {
 		let n = Math.round(r.Second.fromMicro(e) * this.rate), i = t[0].length, a = 0;
 		if (!this.#r) {
 			this.#i = n;
-			let e = D(Atomics.load(this.#t, 0));
-			Atomics.add(this.#e, w, 1), Atomics.store(this.#t, 0, E(e + 2 | 0, 0)), Atomics.store(this.#e, x, 0), this.#r = !0, this.#a = 0, this.#o = 0;
+			let e = k(Atomics.load(this.#t, 0));
+			Atomics.add(this.#e, T, 1), Atomics.store(this.#t, 0, O(e + 2 | 0, 0)), Atomics.store(this.#e, S, 0), this.#r = !0, this.#a = 0, this.#o = 0;
 		}
 		n = n - this.#i | 0;
-		let o = n + i | 0, s = O(Atomics.load(this.#t, 0)), c = s - n | 0;
+		let o = n + i | 0, s = A(Atomics.load(this.#t, 0)), c = s - n | 0;
 		if (c > 0) {
 			if (c >= i) return;
 			a = c, n = n + c | 0;
 		}
 		let l = i - a;
-		(o - s | 0) > this.capacity && this.#c(o - this.capacity | 0);
-		let u = Atomics.load(this.#e, x), d = n - u | 0;
+		(o - s | 0) > this.capacity && this.#d(o - this.capacity | 0);
+		let u = Atomics.load(this.#e, S), d = n - u | 0;
 		if (d > 0) {
 			let e = Math.min(d, this.capacity);
 			for (let t = 0; t < this.channels; t++) {
 				let n = this.#n[t];
-				for (let t = 0; t < e; t++) n[k(u + t | 0, this.capacity)] = 0;
+				for (let t = 0; t < e; t++) n[M(u + t | 0, this.capacity)] = 0;
 			}
 		}
 		for (let e = 0; e < this.channels; e++) {
 			let r = t[e], i = this.#n[e];
-			for (let e = 0; e < l; e++) i[k(n + e | 0, this.capacity)] = r[a + e];
+			for (let e = 0; e < l; e++) i[M(n + e | 0, this.capacity)] = r[a + e];
 		}
-		Atomics.store(this.#e, x, se(Atomics.load(this.#e, x), o)), this.#u();
+		Atomics.store(this.#e, S, j(Atomics.load(this.#e, S), o)), this.#p();
 	}
-	#u() {
-		let e = O(Atomics.load(this.#t, 0)), t = Atomics.load(this.#e, x), n = Atomics.load(this.#e, S);
-		(t - e | 0) >= n && n > 0 && Atomics.store(this.#e, C, 0);
+	#p() {
+		let e = A(Atomics.load(this.#t, 0)), t = Atomics.load(this.#e, S), n = Atomics.load(this.#e, C);
+		(t - e | 0) >= n && n > 0 && Atomics.store(this.#e, w, 0);
 	}
 	read(e) {
 		let t = Atomics.load(this.#t, 0);
-		if (Atomics.load(this.#e, C) === 1 || ie(t)) return 0;
-		let n = Atomics.load(this.#e, T);
+		if (Atomics.load(this.#e, w) === 1 || me(t)) return this.#c = 0, 0;
+		let n = Atomics.load(this.#e, E);
 		if (n > 0) {
-			Atomics.compareExchange(this.#e, T, n, Math.max(0, n - e[0].length));
+			this.#c = 0, Atomics.compareExchange(this.#e, E, n, Math.max(0, n - e[0].length));
 			for (let t of e) t.fill(0);
 			return e[0].length;
 		}
-		let r = O(t), i = Atomics.load(this.#e, x), a = Atomics.load(this.#e, S), o = i - r | 0;
-		if (!this.buffered && a > 0 && o > a) {
+		let r = A(t), i = Atomics.load(this.#e, S), a = Atomics.load(this.#e, C), o = i - r | 0;
+		if (!this.buffered && a > 0 && o > a + ne(this.rate)) {
 			let e = i - a | 0;
-			(e - r | 0) > 0 && (r = e);
+			(e - r | 0) > 0 && (r = e, this.#c = 0);
 		}
-		let s = i - r | 0, c = Math.min(s, e[0].length);
-		if (c <= 0) return (r - O(t) | 0) > 0 && Atomics.compareExchange(this.#t, 0, t, E(D(t), r)), 0;
+		let s = i - r | 0, c = e[0].length, l = 1 + Atomics.load(this.#e, D) / 1e6;
+		if (l !== 1 || this.#c !== 0) {
+			let n = ue(this.#c, l, c);
+			if (s >= n.consumed + 3) {
+				for (let t = 0; t < this.channels; t++) de(this.#n[t], this.#l, r, this.#c, n.step, e[t]);
+				let i = O(k(t), r + n.consumed | 0);
+				if (Atomics.compareExchange(this.#t, 0, t, i) !== t) {
+					for (let t of e) t.fill(0);
+					return this.#c = 0, 0;
+				}
+				return this.#c = n.phase, c;
+			}
+			this.#c = 0;
+		}
+		let u = Math.min(s, e[0].length);
+		if (u <= 0) return (r - A(t) | 0) > 0 && Atomics.compareExchange(this.#t, 0, t, O(k(t), r)), 0;
 		for (let t = 0; t < this.channels; t++) {
 			let n = this.#n[t], i = e[t];
-			for (let e = 0; e < c; e++) i[e] = n[k(r + e | 0, this.capacity)];
+			for (let e = 0; e < u; e++) i[e] = n[M(r + e | 0, this.capacity)];
 		}
-		let l = E(D(t), r + c | 0);
-		if (Atomics.compareExchange(this.#t, 0, t, l) !== t) {
-			for (let t = 0; t < this.channels; t++) e[t].fill(0, 0, c);
+		let d = O(k(t), r + u | 0);
+		if (Atomics.compareExchange(this.#t, 0, t, d) !== t) {
+			for (let t = 0; t < this.channels; t++) e[t].fill(0, 0, u);
 			return 0;
 		}
-		return c;
+		return u;
 	}
 	setLatency(e) {
-		let t = Atomics.exchange(this.#e, S, e);
-		t > 0 && e > t && (Atomics.store(this.#e, C, 1), this.#l(2)), this.#u();
+		let t = Atomics.exchange(this.#e, C, e);
+		this.buffered && t > 0 && e > t && (Atomics.store(this.#e, w, 1), this.#f(2)), this.#p();
 	}
 	align(e, t) {
 		if (!this.#r || this.stalled) return;
-		let n = Math.round(r.Second.fromMicro(e) * this.rate) - this.#i | 0, i = n - (O(Atomics.load(this.#t, 0)) - Atomics.load(this.#e, T)) | 0;
-		if (Math.abs(i) <= r.Second.fromMicro(t) * this.rate) return;
-		if (i > 0) {
-			Atomics.store(this.#e, T, 0), this.#c(n);
+		let n = Math.round(r.Second.fromMicro(e) * this.rate) - this.#i | 0, i = n - (A(Atomics.load(this.#t, 0)) - Atomics.load(this.#e, E)) | 0;
+		if (Math.abs(i) <= r.Second.fromMicro(t) * this.rate) {
+			Atomics.store(this.#e, D, le(this.#s.update(i)));
 			return;
 		}
-		let a = Atomics.load(this.#e, S) - this.length;
-		Atomics.store(this.#e, T, Math.max(0, Math.min(-i, a)));
+		if (this.#s.reset(), Atomics.store(this.#e, D, 0), i > 0) {
+			Atomics.store(this.#e, E, 0), this.#d(n);
+			return;
+		}
+		let a = Atomics.load(this.#e, C) + ne(this.rate) - this.length;
+		Atomics.store(this.#e, E, Math.max(0, Math.min(-i, a)));
 	}
 	truncate(e) {
 		let t = Math.round(r.Second.fromMicro(e) * this.rate) - this.#i | 0;
-		if (!((Atomics.load(this.#e, x) - t | 0) <= 0)) {
-			for (this.#l(1);;) {
-				let e = Atomics.load(this.#e, x), n = se(t, O(Atomics.load(this.#t, 0)));
-				if ((e - n | 0) <= 0 || Atomics.compareExchange(this.#e, x, e, n) === e) break;
+		if (!((Atomics.load(this.#e, S) - t | 0) <= 0)) {
+			for (this.#f(1);;) {
+				let e = Atomics.load(this.#e, S), n = j(t, A(Atomics.load(this.#t, 0)));
+				if ((e - n | 0) <= 0 || Atomics.compareExchange(this.#e, S, e, n) === e) break;
 			}
-			this.#l(1);
+			this.#f(1);
 		}
 	}
 	reset() {
-		this.#r = !1, Atomics.store(this.#e, C, 1), Atomics.store(this.#e, T, 0);
-		let e = Atomics.load(this.#e, x), t = Atomics.load(this.#t, 0);
-		Atomics.store(this.#t, 0, E(D(t), e));
+		this.#r = !1, Atomics.store(this.#e, w, 1), Atomics.store(this.#e, E, 0), Atomics.store(this.#e, D, 0), this.#s.reset();
+		let e = Atomics.load(this.#e, S), t = Atomics.load(this.#t, 0);
+		Atomics.store(this.#t, 0, O(k(t), e));
 	}
 	resize(t) {
-		let n = oe(this.channels, t, this.rate, this.buffered), r = new e(n);
-		r.#r = this.#r, r.#i = this.#i;
-		let i = Atomics.load(this.#t, 0), a = O(i), o = Atomics.load(this.#e, x), s = Atomics.load(this.#e, S), c = Atomics.load(this.#e, C), l = o - a | 0, u = Math.max(0, Math.min(l, r.capacity)), d = o - u | 0;
+		let n = ge(this.channels, t, this.rate, this.buffered), r = new e(n);
+		r.#r = this.#r, r.#i = this.#i, r.#s = this.#s;
+		let i = Atomics.load(this.#t, 0), a = A(i), o = Atomics.load(this.#e, S), s = Atomics.load(this.#e, C), c = Atomics.load(this.#e, w), l = o - a | 0, u = Math.max(0, Math.min(l, r.capacity)), d = o - u | 0, f = +(u < r.capacity && u < this.capacity);
 		for (let e = 0; e < this.channels; e++) {
 			let t = this.#n[e], n = r.#n[e];
-			for (let e = 0; e < u; e++) {
+			for (let e = -f; e < u; e++) {
 				let i = d + e | 0;
-				n[k(i, r.capacity)] = t[k(i, this.capacity)];
+				n[M(i, r.capacity)] = t[M(i, this.capacity)];
 			}
 		}
-		return Atomics.store(r.#e, w, Atomics.load(this.#e, w)), Atomics.store(r.#t, 0, E(D(i), d)), Atomics.store(r.#e, x, o), Atomics.store(r.#e, S, s), Atomics.store(r.#e, C, c), Atomics.store(r.#e, T, Atomics.load(this.#e, T)), r.#a = this.#d(a) + (d - a | 0), r.#o = d, r;
+		return Atomics.store(r.#e, T, Atomics.load(this.#e, T)), Atomics.store(r.#t, 0, O(k(i), d)), Atomics.store(r.#e, S, o), Atomics.store(r.#e, C, s), Atomics.store(r.#e, w, c), Atomics.store(r.#e, E, Atomics.load(this.#e, E)), Atomics.store(r.#e, D, Atomics.load(this.#e, D)), r.#a = this.#m(a) + (d - a | 0), r.#o = d, r;
 	}
-	#d(e) {
+	#m(e) {
 		return this.#a += e - this.#o | 0, this.#o = e, this.#a;
 	}
-	#f() {
-		return this.#d(O(Atomics.load(this.#t, 0)));
+	#h() {
+		return this.#m(A(Atomics.load(this.#t, 0)));
 	}
 	get timestamp() {
-		return r.Micro.fromSecond((this.#i + this.#f()) / this.rate);
+		return r.Micro.fromSecond((this.#i + this.#h()) / this.rate);
 	}
 	get anchored() {
 		return this.#r;
 	}
 	get stalled() {
-		return Atomics.load(this.#e, C) === 1;
+		return Atomics.load(this.#e, w) === 1;
 	}
 	get length() {
-		return Atomics.load(this.#e, x) - O(Atomics.load(this.#t, 0)) | 0;
+		return Atomics.load(this.#e, S) - A(Atomics.load(this.#t, 0)) | 0;
 	}
-}, le = class {
+}, N = class {
 	#e;
 	#t;
 	#n = [];
@@ -302,16 +374,16 @@ var ce = class e {
 		return this.#a ??= e, this.#o = r === void 0 ? e : Math.max(r, e), !0;
 	}
 };
-function A(e, t) {
+function P(e, t) {
 	return r.Micro.fromSecond(e / t);
 }
-function ue() {
+function ve() {
 	return !(typeof SharedArrayBuffer > "u" || typeof crossOriginIsolated < "u" && !crossOriginIsolated);
 }
-function de(e, t, n, r, i = !1) {
-	return ue() ? (console.log("[audio] using SharedArrayBuffer audio buffer"), new fe(e, t, n, r, i)) : (console.warn("[audio] SharedArrayBuffer unavailable, falling back to the higher latency postMessage audio buffer. Serve the page cross-origin isolated (Cross-Origin-Opener-Policy: same-origin, Cross-Origin-Embedder-Policy: require-corp) to avoid this."), new pe(e, t, n, r, i));
+function ye(e, t, n, r, i = !1) {
+	return ve() ? (console.log("[audio] using SharedArrayBuffer audio buffer"), new be(e, t, n, r, i)) : (console.warn("[audio] SharedArrayBuffer unavailable, falling back to the higher latency postMessage audio buffer. Serve the page cross-origin isolated (Cross-Origin-Opener-Policy: same-origin, Cross-Origin-Embedder-Policy: require-corp) to avoid this."), new xe(e, t, n, r, i));
 }
-var fe = class {
+var be = class {
 	rate;
 	channels;
 	#e;
@@ -325,9 +397,9 @@ var fe = class {
 	constructor(e, t, n, r, i) {
 		this.#e = e, this.channels = t, this.rate = n;
 		let a = Math.max(n, r * 2);
-		this.#i = new le(i, A(r, n));
-		let o = oe(t, a, n, i);
-		this.#t = new ce(o), this.#t.setLatency(r);
+		this.#i = new N(i, P(r, n));
+		let o = ge(t, a, n, i);
+		this.#t = new _e(o), this.#t.setLatency(r);
 		let s = {
 			type: "init-shared",
 			...o
@@ -343,7 +415,7 @@ var fe = class {
 		this.#t.insert(e, t);
 	}
 	setLatency(e) {
-		if (this.#i.setHeadroom(A(e, this.rate)), this.#t.setLatency(e), this.#t.capacity < e * 1.5) {
+		if (this.#i.setHeadroom(P(e, this.rate)), this.#t.setLatency(e), this.#t.capacity < e * 1.5) {
 			let t = Math.max(this.rate, e * 2);
 			this.#t = this.#t.resize(t);
 			let n = {
@@ -368,7 +440,7 @@ var fe = class {
 	close() {
 		this.#i.close(), this.#a.close();
 	}
-}, pe = class {
+}, xe = class {
 	rate;
 	channels;
 	#e;
@@ -380,7 +452,7 @@ var fe = class {
 	#i = 0;
 	#a = new i();
 	constructor(e, t, n, i, a) {
-		this.#e = e, this.channels = t, this.rate = n, this.#r = new le(a, A(i, n));
+		this.#e = e, this.channels = t, this.rate = n, this.#r = new N(a, P(i, n));
 		let o = {
 			type: "init-post",
 			channels: t,
@@ -402,7 +474,7 @@ var fe = class {
 		this.#e.port.postMessage(n, t.map((e) => e.buffer));
 	}
 	setLatency(e) {
-		this.#r.setHeadroom(A(e, this.rate));
+		this.#r.setHeadroom(P(e, this.rate));
 		let t = {
 			type: "latency",
 			latency: r.Milli.fromSecond(e / this.rate)
@@ -439,8 +511,8 @@ var fe = class {
 	close() {
 		this.#r.close(), this.#a.close();
 	}
-}, me = 128, he = 20, ge = 1024, _e = 1152, ve = 576, ye = 32e3;
-function j(e) {
+}, Se = 128, Ce = 20, we = 1024, Te = 1152, Ee = 576, De = 32e3;
+function F(e) {
 	return {
 		codec: e.codec,
 		container: e.container,
@@ -449,27 +521,27 @@ function j(e) {
 		numberOfChannels: e.numberOfChannels
 	};
 }
-function be(e) {
+function Oe(e) {
 	return {
 		broadcast: e.broadcast,
-		decoder: j(e)
+		decoder: F(e)
 	};
 }
-function xe(e) {
-	let t = (e.jitter || Se(e)) ?? 0, n = Math.ceil(me / e.sampleRate * 1e3);
+function ke(e) {
+	let t = (e.jitter || Ae(e)) ?? 0, n = Math.ceil(Se / e.sampleRate * 1e3);
 	return r.Milli((e.delay ?? 0) + t + n);
 }
-function Se(e) {
-	if (e.codec.startsWith("opus")) return he;
-	if (e.codec.startsWith("mp4a")) return Math.ceil(ge / e.sampleRate * 1e3);
+function Ae(e) {
+	if (e.codec.startsWith("opus")) return Ce;
+	if (e.codec.startsWith("mp4a")) return Math.ceil(we / e.sampleRate * 1e3);
 	if (e.codec === "mp3") {
-		let t = e.sampleRate >= ye ? _e : ve;
+		let t = e.sampleRate >= De ? Te : Ee;
 		return Math.ceil(t / e.sampleRate * 1e3);
 	}
 }
 //#endregion
 //#region src/audio/handover.ts
-var Ce = class {
+var je = class {
 	#e = !1;
 	#t = !1;
 	opened() {
@@ -479,13 +551,7 @@ var Ce = class {
 		let e = this.#t;
 		return this.#t = !1, e;
 	}
-}, we = 128;
-function M(e, t) {
-	return Math.max(we, Math.ceil(e * r.Second.fromMilli(t)));
-}
-//#endregion
-//#region src/audio/order.ts
-var N = class {
+}, I = class {
 	#e;
 	#t = [];
 	#n;
@@ -521,7 +587,7 @@ var N = class {
 	reset() {
 		this.#i = void 0;
 	}
-}, Te = new Blob(["Object.assign((value) => value, {\n	zero: 0,\n	fromMicro: (us) => us * 1e3,\n	fromMilli: (ms) => ms * 1e6,\n	fromSecond: (s) => s * 1e9,\n	toMicro: (ns) => ns / 1e3,\n	toMilli: (ns) => ns / 1e6,\n	toSecond: (ns) => ns / 1e9,\n	now: () => performance.now() * 1e6,\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\n/** Constructors, conversions, and arithmetic for {@link Micro} values. */\nconst Micro = Object.assign((value) => value, {\n	zero: 0,\n	fromNano: (ns) => ns / 1e3,\n	fromMilli: (ms) => ms * 1e3,\n	fromSecond: (s) => s * 1e6,\n	toNano: (us) => us * 1e3,\n	toMilli: (us) => us / 1e3,\n	toSecond: (us) => us / 1e6,\n	now: () => performance.now() * 1e3,\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\nObject.assign((value) => value, {\n	zero: 0,\n	fromNano: (ns) => ns / 1e6,\n	fromMicro: (us) => us / 1e3,\n	fromSecond: (s) => s * 1e3,\n	toNano: (ms) => ms * 1e6,\n	toMicro: (ms) => ms * 1e3,\n	toSecond: (ms) => ms / 1e3,\n	now: () => performance.now(),\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\nObject.assign((unitsPerSecond) => {\n	if (!Number.isSafeInteger(unitsPerSecond) || unitsPerSecond <= 0) throw new RangeError(`invalid timescale: ${unitsPerSecond}`);\n	return unitsPerSecond;\n}, {\n	/** One unit per second. */\n	SECOND: 1,\n	/** 1,000 units per second. */\n	MILLI: 1e3,\n	/** 1,000,000 units per second. */\n	MICRO: 1e6,\n	/** 1,000,000,000 units per second. */\n	NANO: 1e9\n});\n/** Constructors, conversions, and arithmetic for {@link Second} values. */\nconst Second = Object.assign((value) => value, {\n	zero: 0,\n	fromNano: (ns) => ns / 1e9,\n	fromMicro: (us) => us / 1e6,\n	fromMilli: (ms) => ms / 1e3,\n	toNano: (s) => s * 1e9,\n	toMicro: (s) => s * 1e6,\n	toMilli: (s) => s * 1e3,\n	now: () => performance.now() / 1e3,\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\n//#endregion\n//#region src/audio/ring-buffer.ts\nvar AudioRingBuffer = class {\n	#buffer;\n	#writeIndex = 0;\n	#readIndex = 0;\n	rate;\n	channels;\n	#stalled = true;\n	#buffered;\n	#latencySamples;\n	#anchored = false;\n	#hold = 0;\n	constructor(props) {\n		if (props.channels <= 0) throw new Error(\"invalid channels\");\n		if (props.rate <= 0) throw new Error(\"invalid sample rate\");\n		if (props.latency <= 0) throw new Error(\"invalid latency\");\n		this.#latencySamples = Math.ceil(props.rate * Second.fromMilli(props.latency));\n		if (this.#latencySamples === 0) throw new Error(\"empty buffer\");\n		this.rate = props.rate;\n		this.channels = props.channels;\n		this.#buffered = props.buffered ?? false;\n		const capacity = this.#capacityFor(this.#latencySamples);\n		this.#buffer = [];\n		for (let i = 0; i < this.channels; i++) this.#buffer[i] = new Float32Array(capacity);\n	}\n	#capacityFor(latencySamples) {\n		return this.#buffered ? latencySamples * 2 : latencySamples;\n	}\n	get stalled() {\n		return this.#stalled;\n	}\n	get timestamp() {\n		return Micro.fromSecond(this.#readIndex / this.rate);\n	}\n	/** Whether an insert has anchored the indices since creation or the last reset. */\n	get anchored() {\n		return this.#anchored;\n	}\n	get length() {\n		return this.#writeIndex - this.#readIndex;\n	}\n	get capacity() {\n		return this.#buffer[0]?.length;\n	}\n	resize(latency) {\n		const latencySamples = Math.ceil(this.rate * Second.fromMilli(latency));\n		if (latencySamples > this.#latencySamples) this.#stalled = true;\n		this.#latencySamples = latencySamples;\n		const newCapacity = this.#capacityFor(this.#latencySamples);\n		if (newCapacity !== this.capacity) this.#reallocate(newCapacity);\n		if (latencySamples > 0 && this.length >= latencySamples) this.#stalled = false;\n	}\n	#reallocate(newCapacity) {\n		if (newCapacity === 0) throw new Error(\"empty buffer\");\n		const newBuffer = [];\n		for (let i = 0; i < this.channels; i++) newBuffer[i] = new Float32Array(newCapacity);\n		const samplesToKeep = Math.min(this.length, newCapacity);\n		if (samplesToKeep > 0) {\n			const copyStart = this.#writeIndex - samplesToKeep;\n			for (let channel = 0; channel < this.channels; channel++) {\n				const src = this.#buffer[channel];\n				const dst = newBuffer[channel];\n				for (let i = 0; i < samplesToKeep; i++) {\n					const srcPos = (copyStart + i) % src.length;\n					const dstPos = (copyStart + i) % dst.length;\n					dst[dstPos] = src[srcPos];\n				}\n			}\n		}\n		this.#buffer = newBuffer;\n		this.#readIndex = this.#writeIndex - samplesToKeep;\n		if (samplesToKeep === 0) this.#stalled = true;\n	}\n	write(timestamp, data) {\n		if (data.length !== this.channels) throw new Error(\"wrong number of channels\");\n		let start = Math.round(Second.fromMicro(timestamp) * this.rate);\n		let samples = data[0].length;\n		if (!this.#anchored) {\n			this.#readIndex = start;\n			this.#writeIndex = start;\n			this.#anchored = true;\n		}\n		let offset = this.#readIndex - start;\n		if (offset > samples) return;\n		else if (offset > 0) {\n			samples -= offset;\n			start += offset;\n		} else offset = 0;\n		const end = start + samples;\n		const overflow = end - this.#readIndex - this.#buffer[0].length;\n		if (overflow >= 0) {\n			this.#stalled = false;\n			this.#readIndex += overflow;\n		}\n		if (start > this.#writeIndex) {\n			const gapSize = Math.min(start - this.#writeIndex, this.#buffer[0].length);\n			if (gapSize === 1) console.warn(\"floating point inaccuracy detected\");\n			for (let channel = 0; channel < this.channels; channel++) {\n				const dst = this.#buffer[channel];\n				for (let i = 0; i < gapSize; i++) {\n					const writePos = (this.#writeIndex + i) % dst.length;\n					dst[writePos] = 0;\n				}\n			}\n		}\n		for (let channel = 0; channel < this.channels; channel++) {\n			let src = data[channel];\n			src = src.subarray(src.length - samples);\n			const dst = this.#buffer[channel];\n			if (src.length !== samples) throw new Error(\"mismatching number of samples\");\n			for (let i = 0; i < samples; i++) {\n				const writePos = (start + i) % dst.length;\n				dst[writePos] = src[i];\n			}\n		}\n		if (end > this.#writeIndex) this.#writeIndex = end;\n		if (this.#buffered && this.length >= this.#latencySamples) this.#stalled = false;\n	}\n	/**\n	* Drop buffered samples at or after `timestamp`, keeping whatever is already due.\n	*\n	* A successor track overwrites the slots its own samples land on, but anything the previous\n	* track wrote beyond them would otherwise still play once the successor runs out.\n	*/\n	truncate(timestamp) {\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate);\n		if (target >= this.#writeIndex) return;\n		this.#writeIndex = Math.max(target, this.#readIndex);\n	}\n	/**\n	* Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or\n	* hold in silence until an earlier one comes due. A hold never deepens the ring past the latency floor, which\n	* the overflow path would skip straight back off.\n	*/\n	align(timestamp, tolerance) {\n		if (!this.#anchored || this.#stalled) return;\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate);\n		const error = target - (this.#readIndex - this.#hold);\n		if (Math.abs(error) <= Second.fromMicro(tolerance) * this.rate) return;\n		if (error > 0) {\n			this.#hold = 0;\n			this.#readIndex = target;\n			if (this.#writeIndex < target) this.#writeIndex = target;\n			return;\n		}\n		this.#hold = Math.max(0, Math.min(-error, this.#latencySamples - this.length));\n	}\n	reset() {\n		this.#hold = 0;\n		this.#readIndex = 0;\n		this.#writeIndex = 0;\n		this.#stalled = true;\n		this.#anchored = false;\n	}\n	read(output) {\n		if (output.length !== this.channels) throw new Error(\"wrong number of channels\");\n		if (this.#stalled) return 0;\n		if (this.#hold > 0) {\n			this.#hold = Math.max(0, this.#hold - output[0].length);\n			for (const channel of output) channel.fill(0);\n			return output[0].length;\n		}\n		const samples = Math.min(this.#writeIndex - this.#readIndex, output[0].length);\n		if (samples === 0) return 0;\n		for (let channel = 0; channel < this.channels; channel++) {\n			const dst = output[channel];\n			const src = this.#buffer[channel];\n			if (dst.length !== output[0].length) throw new Error(\"mismatching number of samples\");\n			for (let i = 0; i < samples; i++) {\n				const readPos = (this.#readIndex + i) % src.length;\n				dst[i] = src[readPos];\n			}\n		}\n		this.#readIndex += samples;\n		return samples;\n	}\n};\n//#endregion\n//#region src/audio/shared-ring-buffer.ts\nconst WRITE = 0;\nconst LATENCY = 1;\nconst STALLED = 2;\nconst TIMELINE = 3;\nconst HOLD = 4;\nconst CONTROL_SLOTS = 5;\n/**\n* The playhead and its mutation epoch, packed into one 64-bit word: epoch in the high\n* half, read cursor in the low half.\n*\n* They have to move together. The reader samples the ring, copies, and only then publishes, and\n* the writer can rebase the timeline anywhere in between. Checking an epoch and then writing a\n* cursor leaves a window between the two no ordering closes, which is how a stale cursor ends up\n* on a fresh timeline: the playhead lands past WRITE, `read` returns nothing, and `insert` drops\n* everything as too old until WRITE catches up. Packed, the check *is* the write: the reader\n* compare-exchanges the whole word, so a rebase makes its publish fail rather than land.\n*/\nconst CURSOR_MASK = 4294967295n;\nfunction pack(epoch, read) {\n	return BigInt(epoch >>> 0) << 32n | BigInt(read >>> 0);\n}\n/**\n* The mutation epoch. Even while settled, odd while `truncate` retreats WRITE.\n*\n* WRITE lives in a different word, so a retreat cannot move it and the epoch together. Marking\n* the epoch on either side of the retreat is what covers the gap: a reader that snapshotted\n* before the mark finds the word moved and its exchange fails, one that snapshots between the\n* marks sees the odd epoch and renders silence, and one that snapshots after already reads the\n* retreated WRITE. So the writer steps by two on a re-anchor, keeping odd for the retreat alone.\n*/\nfunction epochOf(state) {\n	return Number(state >> 32n) | 0;\n}\n/** Whether a `truncate` is mid-retreat, so WRITE may still describe samples it is dropping. */\nfunction retreating(state) {\n	return (epochOf(state) & 1) !== 0;\n}\n/** The playhead half, back as an i32 so the modular comparisons elsewhere still hold. */\nfunction readOf(state) {\n	return Number(state & CURSOR_MASK) | 0;\n}\n/** Rounds up to a power of two, which is what makes `slot` wrap-invariant. */\nfunction ceilPow2(n) {\n	return n <= 1 ? 1 : 1 << 32 - Math.clz32(n - 1);\n}\n/**\n* Allocate the shared memory for a ring holding at least `capacity` samples per channel.\n*\n* The capacity is rounded up to a power of two so `slot` can mask instead of taking a\n* remainder; read `init.capacity` back rather than assuming the requested value.\n*/\nfunction allocSharedRingBuffer(channels, capacity, rate, buffered = false) {\n	if (channels <= 0) throw new Error(\"invalid channels\");\n	if (capacity <= 0 || capacity > 2 ** 30) throw new Error(\"invalid capacity\");\n	if (rate <= 0) throw new Error(\"invalid sample rate\");\n	capacity = ceilPow2(capacity);\n	const samples = new SharedArrayBuffer(channels * capacity * Float32Array.BYTES_PER_ELEMENT);\n	const control = new SharedArrayBuffer(CONTROL_SLOTS * Int32Array.BYTES_PER_ELEMENT);\n	const state = new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT);\n	const ctrl = new Int32Array(control);\n	Atomics.store(ctrl, STALLED, 1);\n	return {\n		channels,\n		capacity,\n		rate,\n		samples,\n		control,\n		state,\n		buffered\n	};\n}\n/** Modular i32 max: returns a if a is ahead of b, else b. */\nfunction i32Max(a, b) {\n	return (a - b | 0) > 0 ? a : b;\n}\n/**\n* Maps a sample index to a [0, capacity) array slot.\n*\n* `capacity` is a power of two, so masking is exact for negative indexes and, unlike a\n* remainder, survives the i32 wrap: consecutive indexes stay consecutive slots across\n* 0x7fffffff -> 0x80000000, which is what keeps unread samples from aliasing there.\n*/\nfunction slot(idx, capacity) {\n	return idx & capacity - 1;\n}\nvar SharedRingBuffer = class SharedRingBuffer {\n	channels;\n	capacity;\n	rate;\n	buffered;\n	init;\n	#control;\n	#state;\n	#samples;\n	#anchored = false;\n	#anchor = 0;\n	#position = 0;\n	#lastRead = 0;\n	/**\n	* Wrap the shared memory described by `init`.\n	*\n	* Pass `previous` in the worklet when this ring replaces one already being read. `resize`\n	* snapshots the playhead on the main thread and hands the replacement over by message, so the\n	* reader keeps draining the old ring in the meantime. Carrying its cursor across means those\n	* samples are not played twice.\n	*/\n	constructor(init, previous) {\n		this.channels = init.channels;\n		this.capacity = init.capacity;\n		this.rate = init.rate;\n		this.buffered = init.buffered;\n		this.init = init;\n		this.#control = new Int32Array(init.control);\n		this.#state = new BigInt64Array(init.state);\n		this.#samples = [];\n		for (let i = 0; i < this.channels; i++) this.#samples.push(new Float32Array(init.samples, i * this.capacity * Float32Array.BYTES_PER_ELEMENT, this.capacity));\n		if (previous !== void 0) this.#handoff(previous);\n	}\n	/**\n	* Carry `source`'s playhead across, if the replacement is still the timeline it belongs to.\n	*\n	* Truncation changes the mutation epoch but preserves timeline identity. Sample state before\n	* identity: a re-anchor publishes identity first, then replaces state. Either the identity\n	* check rejects the old cursor, the exchange fails, or the re-anchor overwrites the carried\n	* cursor. A truncate only forces a retry, preserving audio consumed since the resize.\n	*/\n	#handoff(source) {\n		if (source.channels !== this.channels || source.rate !== this.rate) return;\n		const timeline = Atomics.load(source.#control, TIMELINE);\n		const from = Atomics.load(source.#state, 0);\n		for (;;) {\n			const state = Atomics.load(this.#state, 0);\n			if (Atomics.load(this.#control, TIMELINE) !== timeline) return;\n			if ((readOf(from) - readOf(state) | 0) <= 0) return;\n			const next = pack(epochOf(state), readOf(from));\n			if (Atomics.compareExchange(this.#state, 0, state, next) === state) return;\n		}\n	}\n	/**\n	* Move the playhead forward to `candidate`, staying on whatever timeline is current.\n	*\n	* Retries while the word changes under it, and never steps backwards. Used by the writer's\n	* overflow path; the reader publishes with its own exchange so it can tell a rebase apart\n	* from losing a race.\n	*/\n	#advance(candidate) {\n		for (;;) {\n			const state = Atomics.load(this.#state, 0);\n			if ((candidate - readOf(state) | 0) <= 0) return;\n			const next = pack(epochOf(state), candidate);\n			if (Atomics.compareExchange(this.#state, 0, state, next) === state) return;\n		}\n	}\n	/**\n	* Step the epoch by `by`, leaving the playhead wherever the reader has taken it.\n	*\n	* Retries while the word changes under it: only the epoch half is the writer's to move.\n	*/\n	#step(by) {\n		for (;;) {\n			const state = Atomics.load(this.#state, 0);\n			const next = pack(epochOf(state) + by | 0, readOf(state));\n			if (Atomics.compareExchange(this.#state, 0, state, next) === state) return;\n		}\n	}\n	/**\n	* Insert audio samples at the given timestamp.\n	* Main thread only. Handles out-of-order writes, gap filling, and overflow.\n	*/\n	insert(timestamp, data) {\n		if (data.length !== this.channels) throw new Error(\"wrong number of channels\");\n		let start = Math.round(Second.fromMicro(timestamp) * this.rate);\n		const originalLength = data[0].length;\n		let offset = 0;\n		if (!this.#anchored) {\n			this.#anchor = start;\n			const epoch = epochOf(Atomics.load(this.#state, 0));\n			Atomics.add(this.#control, TIMELINE, 1);\n			Atomics.store(this.#state, 0, pack(epoch + 2 | 0, 0));\n			Atomics.store(this.#control, WRITE, 0);\n			this.#anchored = true;\n			this.#position = 0;\n			this.#lastRead = 0;\n		}\n		start = start - this.#anchor | 0;\n		const end = start + originalLength | 0;\n		const read = readOf(Atomics.load(this.#state, 0));\n		const behind = read - start | 0;\n		if (behind > 0) {\n			if (behind >= originalLength) return;\n			offset = behind;\n			start = start + behind | 0;\n		}\n		const samples = originalLength - offset;\n		if ((end - read | 0) > this.capacity) this.#advance(end - this.capacity | 0);\n		const write = Atomics.load(this.#control, WRITE);\n		const gap = start - write | 0;\n		if (gap > 0) {\n			const gapSize = Math.min(gap, this.capacity);\n			for (let channel = 0; channel < this.channels; channel++) {\n				const dst = this.#samples[channel];\n				for (let i = 0; i < gapSize; i++) dst[slot(write + i | 0, this.capacity)] = 0;\n			}\n		}\n		for (let channel = 0; channel < this.channels; channel++) {\n			const src = data[channel];\n			const dst = this.#samples[channel];\n			for (let i = 0; i < samples; i++) dst[slot(start + i | 0, this.capacity)] = src[offset + i];\n		}\n		Atomics.store(this.#control, WRITE, i32Max(Atomics.load(this.#control, WRITE), end));\n		this.#resume();\n	}\n	#resume() {\n		const read = readOf(Atomics.load(this.#state, 0));\n		const write = Atomics.load(this.#control, WRITE);\n		const latency = Atomics.load(this.#control, LATENCY);\n		if ((write - read | 0) >= latency && latency > 0) Atomics.store(this.#control, STALLED, 0);\n	}\n	/**\n	* Read audio samples into the output buffers.\n	* AudioWorklet only. Returns the number of samples read.\n	*/\n	read(output) {\n		const state = Atomics.load(this.#state, 0);\n		if (Atomics.load(this.#control, STALLED) === 1) return 0;\n		if (retreating(state)) return 0;\n		const hold = Atomics.load(this.#control, HOLD);\n		if (hold > 0) {\n			Atomics.compareExchange(this.#control, HOLD, hold, Math.max(0, hold - output[0].length));\n			for (const channel of output) channel.fill(0);\n			return output[0].length;\n		}\n		let read = readOf(state);\n		const write = Atomics.load(this.#control, WRITE);\n		const latency = Atomics.load(this.#control, LATENCY);\n		const buffered = write - read | 0;\n		if (!this.buffered && latency > 0 && buffered > latency) {\n			const skipTo = write - latency | 0;\n			if ((skipTo - read | 0) > 0) read = skipTo;\n		}\n		const available = write - read | 0;\n		const count = Math.min(available, output[0].length);\n		if (count <= 0) {\n			if ((read - readOf(state) | 0) > 0) Atomics.compareExchange(this.#state, 0, state, pack(epochOf(state), read));\n			return 0;\n		}\n		for (let channel = 0; channel < this.channels; channel++) {\n			const src = this.#samples[channel];\n			const dst = output[channel];\n			for (let i = 0; i < count; i++) dst[i] = src[slot(read + i | 0, this.capacity)];\n		}\n		const next = pack(epochOf(state), read + count | 0);\n		if (Atomics.compareExchange(this.#state, 0, state, next) !== state) {\n			for (let channel = 0; channel < this.channels; channel++) output[channel].fill(0, 0, count);\n			return 0;\n		}\n		return count;\n	}\n	/**\n	* Update the target latency in samples. Main thread only.\n	*\n	* A deeper floor parks playback until it refills. Video holds the extra delay on its own, so\n	* audio that kept draining at the old depth would run ahead by the difference. Parking keeps\n	* what is buffered, so a rise costs only its own size in silence, and none if the buffer\n	* already covers the new floor.\n	*/\n	setLatency(samples) {\n		const previous = Atomics.exchange(this.#control, LATENCY, samples);\n		if (previous > 0 && samples > previous) {\n			Atomics.store(this.#control, STALLED, 1);\n			this.#step(2);\n		}\n		this.#resume();\n	}\n	/**\n	* Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or\n	* hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY, which the reader\n	* would skip straight back off. Main thread only.\n	*/\n	align(timestamp, tolerance) {\n		if (!this.#anchored || this.stalled) return;\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate) - this.#anchor | 0;\n		const error = target - (readOf(Atomics.load(this.#state, 0)) - Atomics.load(this.#control, HOLD)) | 0;\n		if (Math.abs(error) <= Second.fromMicro(tolerance) * this.rate) return;\n		if (error > 0) {\n			Atomics.store(this.#control, HOLD, 0);\n			this.#advance(target);\n			return;\n		}\n		const room = Atomics.load(this.#control, LATENCY) - this.length;\n		Atomics.store(this.#control, HOLD, Math.max(0, Math.min(-error, room)));\n	}\n	/**\n	* Drop buffered samples at or after `timestamp`, keeping whatever is already due.\n	* Main thread only.\n	*\n	* A successor track overwrites the slots its own samples land on, but anything the previous\n	* track wrote beyond them would otherwise still play once the successor runs out.\n	*/\n	truncate(timestamp) {\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate) - this.#anchor | 0;\n		if ((Atomics.load(this.#control, WRITE) - target | 0) <= 0) return;\n		this.#step(1);\n		for (;;) {\n			const write = Atomics.load(this.#control, WRITE);\n			const clamped = i32Max(target, readOf(Atomics.load(this.#state, 0)));\n			if ((write - clamped | 0) <= 0) break;\n			if (Atomics.compareExchange(this.#control, WRITE, write, clamped) === write) break;\n		}\n		this.#step(1);\n	}\n	/**\n	* Flush buffered samples and re-stall, ready to anchor the next utterance (buffered mode).\n	* Main thread only. The worklet reader sees STALLED and stops until the next insert.\n	*/\n	reset() {\n		this.#anchored = false;\n		Atomics.store(this.#control, STALLED, 1);\n		Atomics.store(this.#control, HOLD, 0);\n		const write = Atomics.load(this.#control, WRITE);\n		const state = Atomics.load(this.#state, 0);\n		Atomics.store(this.#state, 0, pack(epochOf(state), write));\n	}\n	/**\n	* Allocate a new ring with `newCapacity` samples and copy the unread window\n	* [READ, WRITE) plus control state into it. Used when growing capacity so\n	* we don't drop buffered audio. If `newCapacity` is smaller than the unread\n	* span, the oldest samples are truncated.\n	*\n	* Main thread only. `resize()` reads from the source `SharedRingBuffer` and\n	* writes into a freshly allocated buffer from `allocSharedRingBuffer`, so it\n	* relies on the same invariant as `insert()`: no concurrent main-thread\n	* writers. The AudioWorklet reader is tolerated via the CAS discipline used\n	* by READ/WRITE elsewhere.\n	*/\n	resize(newCapacity) {\n		const init = allocSharedRingBuffer(this.channels, newCapacity, this.rate, this.buffered);\n		const dst = new SharedRingBuffer(init);\n		dst.#anchored = this.#anchored;\n		dst.#anchor = this.#anchor;\n		const state = Atomics.load(this.#state, 0);\n		const read = readOf(state);\n		const write = Atomics.load(this.#control, WRITE);\n		const latency = Atomics.load(this.#control, LATENCY);\n		const stalled = Atomics.load(this.#control, STALLED);\n		const available = write - read | 0;\n		const copyCount = Math.max(0, Math.min(available, dst.capacity));\n		const copyStart = write - copyCount | 0;\n		for (let channel = 0; channel < this.channels; channel++) {\n			const src = this.#samples[channel];\n			const out = dst.#samples[channel];\n			for (let i = 0; i < copyCount; i++) {\n				const idx = copyStart + i | 0;\n				out[slot(idx, dst.capacity)] = src[slot(idx, this.capacity)];\n			}\n		}\n		Atomics.store(dst.#control, TIMELINE, Atomics.load(this.#control, TIMELINE));\n		Atomics.store(dst.#state, 0, pack(epochOf(state), copyStart));\n		Atomics.store(dst.#control, WRITE, write);\n		Atomics.store(dst.#control, LATENCY, latency);\n		Atomics.store(dst.#control, STALLED, stalled);\n		Atomics.store(dst.#control, HOLD, Atomics.load(this.#control, HOLD));\n		dst.#position = this.#foldRead(read) + (copyStart - read | 0);\n		dst.#lastRead = copyStart;\n		return dst;\n	}\n	/**\n	* Fold an observed READ into `#position`, so the returned offset keeps counting up across\n	* the i32 wrap. Idempotent: folding the same value twice adds a zero delta.\n	*/\n	#foldRead(read) {\n		this.#position += read - this.#lastRead | 0;\n		this.#lastRead = read;\n		return this.#position;\n	}\n	/** `#foldRead` against the current READ. */\n	#unwrapRead() {\n		return this.#foldRead(readOf(Atomics.load(this.#state, 0)));\n	}\n	/**\n	* Current playback timestamp derived from READ position.\n	*\n	* Main thread only, and stateful: it advances the unwrapped read position, so it has to be\n	* polled rather than sampled once. See `#position`.\n	*/\n	get timestamp() {\n		return Micro.fromSecond((this.#anchor + this.#unwrapRead()) / this.rate);\n	}\n	/** Whether an insert has anchored the ring since it was created or reset. Main thread only. */\n	get anchored() {\n		return this.#anchored;\n	}\n	/** Whether the buffer is stalled (waiting to fill). */\n	get stalled() {\n		return Atomics.load(this.#control, STALLED) === 1;\n	}\n	/**\n	* Number of buffered samples (WRITE - READ).\n	*\n	* Non-atomic: WRITE and READ are loaded separately, so a concurrent\n	* writer/reader can make the two loads inconsistent. Intended for\n	* tests and diagnostics, not control-flow decisions.\n	*/\n	get length() {\n		return Atomics.load(this.#control, WRITE) - readOf(Atomics.load(this.#state, 0)) | 0;\n	}\n};\n//#endregion\n//#region src/audio/render-worklet.ts\nvar Render = class extends AudioWorkletProcessor {\n	#backend;\n	#underflow = 0;\n	#stateCounter = 0;\n	#epoch = 0;\n	constructor() {\n		super();\n		this.port.onmessage = (event) => {\n			const msg = event.data;\n			if (msg.type === \"init-shared\") {\n				console.log(\"[audio-worklet] init-shared: using SharedArrayBuffer path\");\n				const previous = this.#backend instanceof SharedRingBuffer ? this.#backend : void 0;\n				this.#backend = new SharedRingBuffer(msg, previous);\n				this.#underflow = 0;\n			} else if (msg.type === \"init-post\") {\n				console.log(\"[audio-worklet] init-post: using postMessage path\");\n				this.#backend = new AudioRingBuffer(msg);\n				this.#underflow = 0;\n			} else if (msg.type === \"data\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.write(msg.timestamp, msg.data);\n			} else if (msg.type === \"latency\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.resize(msg.latency);\n			} else if (msg.type === \"align\") {\n				if (this.#backend instanceof AudioRingBuffer) {\n					const late = Math.max(0, currentTime - msg.at) * 1e6;\n					this.#backend.align(msg.timestamp + late, msg.tolerance);\n				}\n			} else if (msg.type === \"truncate\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.truncate(msg.timestamp);\n			} else if (msg.type === \"reset\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.reset();\n				this.#epoch = msg.epoch;\n			}\n		};\n	}\n	process(_inputs, outputs, _parameters) {\n		const output = outputs[0];\n		const backend = this.#backend;\n		const samplesRead = backend?.read(output) ?? 0;\n		if (samplesRead < output[0].length) this.#underflow += output[0].length - samplesRead;\n		else if (this.#underflow > 0 && backend) {\n			console.debug(`audio underflow: ${Math.round(1e3 * this.#underflow / backend.rate)}ms`);\n			this.#underflow = 0;\n		}\n		if (backend instanceof AudioRingBuffer) {\n			this.#stateCounter++;\n			if (this.#stateCounter >= 5) {\n				this.#stateCounter = 0;\n				const state = {\n					type: \"state\",\n					timestamp: backend.timestamp,\n					stalled: backend.stalled,\n					anchored: backend.anchored,\n					epoch: this.#epoch\n				};\n				this.port.postMessage(state);\n			}\n		}\n		return true;\n	}\n};\nregisterProcessor(\"render\", Render);\n//#endregion\n"], { type: "application/javascript" }), Ee = URL.createObjectURL(Te), De = class {
+}, Me = new Blob(["Object.assign((value) => value, {\n	zero: 0,\n	fromMicro: (us) => us * 1e3,\n	fromMilli: (ms) => ms * 1e6,\n	fromSecond: (s) => s * 1e9,\n	toMicro: (ns) => ns / 1e3,\n	toMilli: (ns) => ns / 1e6,\n	toSecond: (ns) => ns / 1e9,\n	now: () => performance.now() * 1e6,\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\n/** Constructors, conversions, and arithmetic for {@link Micro} values. */\nconst Micro = Object.assign((value) => value, {\n	zero: 0,\n	fromNano: (ns) => ns / 1e3,\n	fromMilli: (ms) => ms * 1e3,\n	fromSecond: (s) => s * 1e6,\n	toNano: (us) => us * 1e3,\n	toMilli: (us) => us / 1e3,\n	toSecond: (us) => us / 1e6,\n	now: () => performance.now() * 1e3,\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\nObject.assign((value) => value, {\n	zero: 0,\n	fromNano: (ns) => ns / 1e6,\n	fromMicro: (us) => us / 1e3,\n	fromSecond: (s) => s * 1e3,\n	toNano: (ms) => ms * 1e6,\n	toMicro: (ms) => ms * 1e3,\n	toSecond: (ms) => ms / 1e3,\n	now: () => performance.now(),\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\nObject.assign((unitsPerSecond) => {\n	if (!Number.isSafeInteger(unitsPerSecond) || unitsPerSecond <= 0) throw new RangeError(`invalid timescale: ${unitsPerSecond}`);\n	return unitsPerSecond;\n}, {\n	/** One unit per second. */\n	SECOND: 1,\n	/** 1,000 units per second. */\n	MILLI: 1e3,\n	/** 1,000,000 units per second. */\n	MICRO: 1e6,\n	/** 1,000,000,000 units per second. */\n	NANO: 1e9\n});\n/** Constructors, conversions, and arithmetic for {@link Second} values. */\nconst Second = Object.assign((value) => value, {\n	zero: 0,\n	fromNano: (ns) => ns / 1e9,\n	fromMicro: (us) => us / 1e6,\n	fromMilli: (ms) => ms / 1e3,\n	toNano: (s) => s * 1e9,\n	toMicro: (s) => s * 1e6,\n	toMilli: (s) => s * 1e3,\n	now: () => performance.now() / 1e3,\n	add: (a, b) => a + b,\n	sub: (a, b) => a - b,\n	mul: (a, b) => a * b,\n	div: (a, b) => a / b,\n	max: (a, b) => Math.max(a, b),\n	min: (a, b) => Math.min(a, b)\n});\n//#endregion\n//#region src/audio/latency.ts\nfunction headroomSamples(rate) {\n	return Math.ceil(rate / 4);\n}\n//#endregion\n//#region src/audio/slew.ts\nconst SLEW = .003;\nconst SMOOTHING = .25;\nconst START = .006;\nconst STOP = .001;\n/** Turns the alignment errors of a live ring into the speed its reader plays at. */\nvar Slew = class {\n	#rate;\n	#error;\n	#speed = 1;\n	constructor(rate) {\n		this.#rate = rate;\n	}\n	/** Folds in an error in samples, the clock's position less the playhead's, and returns the speed to read at. */\n	update(error) {\n		this.#error = this.#error === void 0 ? error : this.#error + SMOOTHING * (error - this.#error);\n		const seconds = this.#error / this.#rate;\n		if (Math.abs(seconds) > START) this.#speed = 1 + Math.sign(seconds) * SLEW;\n		else if (Math.abs(seconds) < STOP || Math.sign(seconds) !== Math.sign(this.#speed - 1)) this.#speed = 1;\n		return this.#speed;\n	}\n	reset() {\n		this.#error = void 0;\n		this.#speed = 1;\n	}\n};\n/** The speed in parts per million, as the shared ring keeps it. */\nfunction speedPpm(speed) {\n	return Math.round((speed - 1) * 1e6);\n}\n/**\n* How one render quantum of `frames` reads from a playhead `phase` samples past its integer position at `speed`:\n* the step between the samples it reads and how many whole samples it consumes. Back at unity speed the step\n* lands the playhead on a whole sample, after which reads are exact copies again.\n*/\nfunction plan(phase, speed, frames) {\n	if (speed === 1) {\n		const consumed = Math.round(phase + frames);\n		return {\n			step: (consumed - phase) / frames,\n			consumed,\n			phase: 0\n		};\n	}\n	const end = phase + frames * speed;\n	const consumed = Math.floor(end);\n	return {\n		step: speed,\n		consumed,\n		phase: end - consumed\n	};\n}\n/**\n* Fills `out` with `src` read from `phase` samples past `read`, `step` apart, through a Catmull-Rom spline, which\n* keeps the highs a linear blend would dull. `slot` maps a ring position to its index. It reads one sample before\n* `read` and up to two past the samples `plan` consumes, so a reader needs `consumed + 3` buffered.\n*/\nfunction resample(src, slot, read, phase, step, out) {\n	for (let i = 0; i < out.length; i++) {\n		const position = phase + i * step;\n		const whole = Math.floor(position);\n		const t = position - whole;\n		const at = read + whole;\n		const p0 = src[slot(at - 1)];\n		const p1 = src[slot(at)];\n		const p2 = src[slot(at + 1)];\n		const p3 = src[slot(at + 2)];\n		out[i] = p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));\n	}\n}\n//#endregion\n//#region src/audio/ring-buffer.ts\nvar AudioRingBuffer = class {\n	#buffer;\n	#writeIndex = 0;\n	#readIndex = 0;\n	rate;\n	channels;\n	#stalled = true;\n	#buffered;\n	#latencySamples;\n	#anchored = false;\n	#hold = 0;\n	#slew;\n	#speed = 1;\n	#phase = 0;\n	#slot = (position) => {\n		const length = this.#buffer[0].length;\n		return (position % length + length) % length;\n	};\n	constructor(props) {\n		if (props.channels <= 0) throw new Error(\"invalid channels\");\n		if (props.rate <= 0) throw new Error(\"invalid sample rate\");\n		if (props.latency <= 0) throw new Error(\"invalid latency\");\n		this.#latencySamples = Math.ceil(props.rate * Second.fromMilli(props.latency));\n		if (this.#latencySamples === 0) throw new Error(\"empty buffer\");\n		this.rate = props.rate;\n		this.#slew = new Slew(props.rate);\n		this.channels = props.channels;\n		this.#buffered = props.buffered ?? false;\n		const capacity = this.#capacityFor(this.#latencySamples);\n		this.#buffer = [];\n		for (let i = 0; i < this.channels; i++) this.#buffer[i] = new Float32Array(capacity);\n	}\n	#capacityFor(latencySamples) {\n		return this.#buffered ? latencySamples * 2 : latencySamples + headroomSamples(this.rate);\n	}\n	get stalled() {\n		return this.#stalled;\n	}\n	get timestamp() {\n		return Micro.fromSecond(this.#readIndex / this.rate);\n	}\n	/** Whether an insert has anchored the indices since creation or the last reset. */\n	get anchored() {\n		return this.#anchored;\n	}\n	get length() {\n		return this.#writeIndex - this.#readIndex;\n	}\n	get capacity() {\n		return this.#buffer[0]?.length;\n	}\n	resize(latency) {\n		const latencySamples = Math.ceil(this.rate * Second.fromMilli(latency));\n		if (this.#buffered && latencySamples > this.#latencySamples) this.#stalled = true;\n		this.#latencySamples = latencySamples;\n		const newCapacity = this.#capacityFor(this.#latencySamples);\n		if (newCapacity !== this.capacity) this.#reallocate(newCapacity);\n		if (latencySamples > 0 && this.length >= latencySamples) this.#stalled = false;\n	}\n	#reallocate(newCapacity) {\n		if (newCapacity === 0) throw new Error(\"empty buffer\");\n		const newBuffer = [];\n		for (let i = 0; i < this.channels; i++) newBuffer[i] = new Float32Array(newCapacity);\n		const samplesToKeep = Math.min(this.length, newCapacity);\n		if (samplesToKeep > 0) {\n			const copyStart = this.#writeIndex - samplesToKeep;\n			const lead = samplesToKeep < newCapacity && samplesToKeep < this.capacity ? 1 : 0;\n			for (let channel = 0; channel < this.channels; channel++) {\n				const src = this.#buffer[channel];\n				const dst = newBuffer[channel];\n				for (let i = -lead; i < samplesToKeep; i++) {\n					const srcPos = ((copyStart + i) % src.length + src.length) % src.length;\n					const dstPos = ((copyStart + i) % dst.length + dst.length) % dst.length;\n					dst[dstPos] = src[srcPos];\n				}\n			}\n		}\n		this.#buffer = newBuffer;\n		this.#readIndex = this.#writeIndex - samplesToKeep;\n		if (samplesToKeep === 0) this.#stalled = true;\n	}\n	write(timestamp, data) {\n		if (data.length !== this.channels) throw new Error(\"wrong number of channels\");\n		let start = Math.round(Second.fromMicro(timestamp) * this.rate);\n		let samples = data[0].length;\n		if (!this.#anchored) {\n			this.#readIndex = start;\n			this.#writeIndex = start;\n			this.#anchored = true;\n		}\n		let offset = this.#readIndex - start;\n		if (offset > samples) return;\n		else if (offset > 0) {\n			samples -= offset;\n			start += offset;\n		} else offset = 0;\n		const end = start + samples;\n		const overflow = end - this.#readIndex - this.#buffer[0].length;\n		if (overflow >= 0) {\n			this.#stalled = false;\n			this.#readIndex += overflow;\n		}\n		if (start > this.#writeIndex) {\n			const gapSize = Math.min(start - this.#writeIndex, this.#buffer[0].length);\n			if (gapSize === 1) console.warn(\"floating point inaccuracy detected\");\n			for (let channel = 0; channel < this.channels; channel++) {\n				const dst = this.#buffer[channel];\n				for (let i = 0; i < gapSize; i++) {\n					const writePos = (this.#writeIndex + i) % dst.length;\n					dst[writePos] = 0;\n				}\n			}\n		}\n		for (let channel = 0; channel < this.channels; channel++) {\n			let src = data[channel];\n			src = src.subarray(src.length - samples);\n			const dst = this.#buffer[channel];\n			if (src.length !== samples) throw new Error(\"mismatching number of samples\");\n			for (let i = 0; i < samples; i++) {\n				const writePos = (start + i) % dst.length;\n				dst[writePos] = src[i];\n			}\n		}\n		if (end > this.#writeIndex) this.#writeIndex = end;\n		if (this.length >= this.#latencySamples) this.#stalled = false;\n	}\n	/**\n	* Drop buffered samples at or after `timestamp`, keeping whatever is already due.\n	*\n	* A successor track overwrites the slots its own samples land on, but anything the previous\n	* track wrote beyond them would otherwise still play once the successor runs out.\n	*/\n	truncate(timestamp) {\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate);\n		if (target >= this.#writeIndex) return;\n		this.#writeIndex = Math.max(target, this.#readIndex);\n	}\n	/**\n	* Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or\n	* hold in silence until an earlier one comes due. A hold never deepens the ring past its capacity, which the\n	* overflow path would skip straight back off.\n	*/\n	align(timestamp, tolerance) {\n		if (!this.#anchored || this.#stalled) return;\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate);\n		const error = target - (this.#readIndex - this.#hold);\n		if (Math.abs(error) <= Second.fromMicro(tolerance) * this.rate) {\n			this.#speed = this.#slew.update(error);\n			return;\n		}\n		this.#slew.reset();\n		this.#speed = 1;\n		if (error > 0) {\n			this.#hold = 0;\n			this.#readIndex = target;\n			if (this.#writeIndex < target) this.#writeIndex = target;\n			return;\n		}\n		this.#hold = Math.max(0, Math.min(-error, this.capacity - this.length));\n	}\n	reset() {\n		this.#hold = 0;\n		this.#slew.reset();\n		this.#speed = 1;\n		this.#phase = 0;\n		this.#readIndex = 0;\n		this.#writeIndex = 0;\n		this.#stalled = true;\n		this.#anchored = false;\n	}\n	read(output) {\n		if (output.length !== this.channels) throw new Error(\"wrong number of channels\");\n		if (this.#stalled || this.#hold > 0) this.#phase = 0;\n		if (this.#stalled) return 0;\n		if (this.#hold > 0) {\n			this.#hold = Math.max(0, this.#hold - output[0].length);\n			for (const channel of output) channel.fill(0);\n			return output[0].length;\n		}\n		const frames = output[0].length;\n		if (this.#speed !== 1 || this.#phase !== 0) {\n			const next = plan(this.#phase, this.#speed, frames);\n			if (this.length >= next.consumed + 3) {\n				for (let channel = 0; channel < this.channels; channel++) resample(this.#buffer[channel], this.#slot, this.#readIndex, this.#phase, next.step, output[channel]);\n				this.#readIndex += next.consumed;\n				this.#phase = next.phase;\n				return frames;\n			}\n			this.#phase = 0;\n		}\n		const samples = Math.min(this.#writeIndex - this.#readIndex, output[0].length);\n		if (samples === 0) return 0;\n		for (let channel = 0; channel < this.channels; channel++) {\n			const dst = output[channel];\n			const src = this.#buffer[channel];\n			if (dst.length !== output[0].length) throw new Error(\"mismatching number of samples\");\n			for (let i = 0; i < samples; i++) {\n				const readPos = (this.#readIndex + i) % src.length;\n				dst[i] = src[readPos];\n			}\n		}\n		this.#readIndex += samples;\n		return samples;\n	}\n};\n//#endregion\n//#region src/audio/shared-ring-buffer.ts\nconst WRITE = 0;\nconst LATENCY = 1;\nconst STALLED = 2;\nconst TIMELINE = 3;\nconst HOLD = 4;\nconst SPEED = 5;\nconst CONTROL_SLOTS = 6;\n/**\n* The playhead and its mutation epoch, packed into one 64-bit word: epoch in the high\n* half, read cursor in the low half.\n*\n* They have to move together. The reader samples the ring, copies, and only then publishes, and\n* the writer can rebase the timeline anywhere in between. Checking an epoch and then writing a\n* cursor leaves a window between the two no ordering closes, which is how a stale cursor ends up\n* on a fresh timeline: the playhead lands past WRITE, `read` returns nothing, and `insert` drops\n* everything as too old until WRITE catches up. Packed, the check *is* the write: the reader\n* compare-exchanges the whole word, so a rebase makes its publish fail rather than land.\n*/\nconst CURSOR_MASK = 4294967295n;\nfunction pack(epoch, read) {\n	return BigInt(epoch >>> 0) << 32n | BigInt(read >>> 0);\n}\n/**\n* The mutation epoch. Even while settled, odd while `truncate` retreats WRITE.\n*\n* WRITE lives in a different word, so a retreat cannot move it and the epoch together. Marking\n* the epoch on either side of the retreat is what covers the gap: a reader that snapshotted\n* before the mark finds the word moved and its exchange fails, one that snapshots between the\n* marks sees the odd epoch and renders silence, and one that snapshots after already reads the\n* retreated WRITE. So the writer steps by two on a re-anchor, keeping odd for the retreat alone.\n*/\nfunction epochOf(state) {\n	return Number(state >> 32n) | 0;\n}\n/** Whether a `truncate` is mid-retreat, so WRITE may still describe samples it is dropping. */\nfunction retreating(state) {\n	return (epochOf(state) & 1) !== 0;\n}\n/** The playhead half, back as an i32 so the modular comparisons elsewhere still hold. */\nfunction readOf(state) {\n	return Number(state & CURSOR_MASK) | 0;\n}\n/** Rounds up to a power of two, which is what makes `slot` wrap-invariant. */\nfunction ceilPow2(n) {\n	return n <= 1 ? 1 : 1 << 32 - Math.clz32(n - 1);\n}\n/**\n* Allocate the shared memory for a ring holding at least `capacity` samples per channel.\n*\n* The capacity is rounded up to a power of two so `slot` can mask instead of taking a\n* remainder; read `init.capacity` back rather than assuming the requested value.\n*/\nfunction allocSharedRingBuffer(channels, capacity, rate, buffered = false) {\n	if (channels <= 0) throw new Error(\"invalid channels\");\n	if (capacity <= 0 || capacity > 2 ** 30) throw new Error(\"invalid capacity\");\n	if (rate <= 0) throw new Error(\"invalid sample rate\");\n	capacity = ceilPow2(capacity);\n	const samples = new SharedArrayBuffer(channels * capacity * Float32Array.BYTES_PER_ELEMENT);\n	const control = new SharedArrayBuffer(CONTROL_SLOTS * Int32Array.BYTES_PER_ELEMENT);\n	const state = new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT);\n	const ctrl = new Int32Array(control);\n	Atomics.store(ctrl, STALLED, 1);\n	return {\n		channels,\n		capacity,\n		rate,\n		samples,\n		control,\n		state,\n		buffered\n	};\n}\n/** Modular i32 max: returns a if a is ahead of b, else b. */\nfunction i32Max(a, b) {\n	return (a - b | 0) > 0 ? a : b;\n}\n/**\n* Maps a sample index to a [0, capacity) array slot.\n*\n* `capacity` is a power of two, so masking is exact for negative indexes and, unlike a\n* remainder, survives the i32 wrap: consecutive indexes stay consecutive slots across\n* 0x7fffffff -> 0x80000000, which is what keeps unread samples from aliasing there.\n*/\nfunction slot(idx, capacity) {\n	return idx & capacity - 1;\n}\nvar SharedRingBuffer = class SharedRingBuffer {\n	channels;\n	capacity;\n	rate;\n	buffered;\n	init;\n	#control;\n	#state;\n	#samples;\n	#anchored = false;\n	#anchor = 0;\n	#position = 0;\n	#lastRead = 0;\n	#slew;\n	#phase = 0;\n	#slot = (position) => slot(position, this.capacity);\n	/**\n	* Wrap the shared memory described by `init`.\n	*\n	* Pass `previous` in the worklet when this ring replaces one already being read. `resize`\n	* snapshots the playhead on the main thread and hands the replacement over by message, so the\n	* reader keeps draining the old ring in the meantime. Carrying its cursor across means those\n	* samples are not played twice.\n	*/\n	constructor(init, previous) {\n		this.channels = init.channels;\n		this.capacity = init.capacity;\n		this.rate = init.rate;\n		this.buffered = init.buffered;\n		this.init = init;\n		this.#slew = new Slew(init.rate);\n		this.#control = new Int32Array(init.control);\n		this.#state = new BigInt64Array(init.state);\n		this.#samples = [];\n		for (let i = 0; i < this.channels; i++) this.#samples.push(new Float32Array(init.samples, i * this.capacity * Float32Array.BYTES_PER_ELEMENT, this.capacity));\n		if (previous !== void 0) this.#handoff(previous);\n	}\n	/**\n	* Carry `source`'s playhead across, if the replacement is still the timeline it belongs to.\n	*\n	* Truncation changes the mutation epoch but preserves timeline identity. Sample state before\n	* identity: a re-anchor publishes identity first, then replaces state. Either the identity\n	* check rejects the old cursor, the exchange fails, or the re-anchor overwrites the carried\n	* cursor. A truncate only forces a retry, preserving audio consumed since the resize.\n	*/\n	#handoff(source) {\n		if (source.channels !== this.channels || source.rate !== this.rate) return;\n		const timeline = Atomics.load(source.#control, TIMELINE);\n		const from = Atomics.load(source.#state, 0);\n		for (;;) {\n			const state = Atomics.load(this.#state, 0);\n			if (Atomics.load(this.#control, TIMELINE) !== timeline) return;\n			if ((readOf(from) - readOf(state) | 0) <= 0) return;\n			const next = pack(epochOf(state), readOf(from));\n			if (Atomics.compareExchange(this.#state, 0, state, next) === state) return;\n		}\n	}\n	/**\n	* Move the playhead forward to `candidate`, staying on whatever timeline is current.\n	*\n	* Retries while the word changes under it, and never steps backwards. Used by the writer's\n	* overflow path; the reader publishes with its own exchange so it can tell a rebase apart\n	* from losing a race.\n	*/\n	#advance(candidate) {\n		for (;;) {\n			const state = Atomics.load(this.#state, 0);\n			if ((candidate - readOf(state) | 0) <= 0) return;\n			const next = pack(epochOf(state), candidate);\n			if (Atomics.compareExchange(this.#state, 0, state, next) === state) return;\n		}\n	}\n	/**\n	* Step the epoch by `by`, leaving the playhead wherever the reader has taken it.\n	*\n	* Retries while the word changes under it: only the epoch half is the writer's to move.\n	*/\n	#step(by) {\n		for (;;) {\n			const state = Atomics.load(this.#state, 0);\n			const next = pack(epochOf(state) + by | 0, readOf(state));\n			if (Atomics.compareExchange(this.#state, 0, state, next) === state) return;\n		}\n	}\n	/**\n	* Insert audio samples at the given timestamp.\n	* Main thread only. Handles out-of-order writes, gap filling, and overflow.\n	*/\n	insert(timestamp, data) {\n		if (data.length !== this.channels) throw new Error(\"wrong number of channels\");\n		let start = Math.round(Second.fromMicro(timestamp) * this.rate);\n		const originalLength = data[0].length;\n		let offset = 0;\n		if (!this.#anchored) {\n			this.#anchor = start;\n			const epoch = epochOf(Atomics.load(this.#state, 0));\n			Atomics.add(this.#control, TIMELINE, 1);\n			Atomics.store(this.#state, 0, pack(epoch + 2 | 0, 0));\n			Atomics.store(this.#control, WRITE, 0);\n			this.#anchored = true;\n			this.#position = 0;\n			this.#lastRead = 0;\n		}\n		start = start - this.#anchor | 0;\n		const end = start + originalLength | 0;\n		const read = readOf(Atomics.load(this.#state, 0));\n		const behind = read - start | 0;\n		if (behind > 0) {\n			if (behind >= originalLength) return;\n			offset = behind;\n			start = start + behind | 0;\n		}\n		const samples = originalLength - offset;\n		if ((end - read | 0) > this.capacity) this.#advance(end - this.capacity | 0);\n		const write = Atomics.load(this.#control, WRITE);\n		const gap = start - write | 0;\n		if (gap > 0) {\n			const gapSize = Math.min(gap, this.capacity);\n			for (let channel = 0; channel < this.channels; channel++) {\n				const dst = this.#samples[channel];\n				for (let i = 0; i < gapSize; i++) dst[slot(write + i | 0, this.capacity)] = 0;\n			}\n		}\n		for (let channel = 0; channel < this.channels; channel++) {\n			const src = data[channel];\n			const dst = this.#samples[channel];\n			for (let i = 0; i < samples; i++) dst[slot(start + i | 0, this.capacity)] = src[offset + i];\n		}\n		Atomics.store(this.#control, WRITE, i32Max(Atomics.load(this.#control, WRITE), end));\n		this.#resume();\n	}\n	#resume() {\n		const read = readOf(Atomics.load(this.#state, 0));\n		const write = Atomics.load(this.#control, WRITE);\n		const latency = Atomics.load(this.#control, LATENCY);\n		if ((write - read | 0) >= latency && latency > 0) Atomics.store(this.#control, STALLED, 0);\n	}\n	/**\n	* Read audio samples into the output buffers.\n	* AudioWorklet only. Returns the number of samples read.\n	*/\n	read(output) {\n		const state = Atomics.load(this.#state, 0);\n		if (Atomics.load(this.#control, STALLED) === 1 || retreating(state)) {\n			this.#phase = 0;\n			return 0;\n		}\n		const hold = Atomics.load(this.#control, HOLD);\n		if (hold > 0) {\n			this.#phase = 0;\n			Atomics.compareExchange(this.#control, HOLD, hold, Math.max(0, hold - output[0].length));\n			for (const channel of output) channel.fill(0);\n			return output[0].length;\n		}\n		let read = readOf(state);\n		const write = Atomics.load(this.#control, WRITE);\n		const latency = Atomics.load(this.#control, LATENCY);\n		const buffered = write - read | 0;\n		if (!this.buffered && latency > 0 && buffered > latency + headroomSamples(this.rate)) {\n			const skipTo = write - latency | 0;\n			if ((skipTo - read | 0) > 0) {\n				read = skipTo;\n				this.#phase = 0;\n			}\n		}\n		const available = write - read | 0;\n		const frames = output[0].length;\n		const speed = 1 + Atomics.load(this.#control, SPEED) / 1e6;\n		if (speed !== 1 || this.#phase !== 0) {\n			const next = plan(this.#phase, speed, frames);\n			if (available >= next.consumed + 3) {\n				for (let channel = 0; channel < this.channels; channel++) resample(this.#samples[channel], this.#slot, read, this.#phase, next.step, output[channel]);\n				const published = pack(epochOf(state), read + next.consumed | 0);\n				if (Atomics.compareExchange(this.#state, 0, state, published) !== state) {\n					for (const channel of output) channel.fill(0);\n					this.#phase = 0;\n					return 0;\n				}\n				this.#phase = next.phase;\n				return frames;\n			}\n			this.#phase = 0;\n		}\n		const count = Math.min(available, output[0].length);\n		if (count <= 0) {\n			if ((read - readOf(state) | 0) > 0) Atomics.compareExchange(this.#state, 0, state, pack(epochOf(state), read));\n			return 0;\n		}\n		for (let channel = 0; channel < this.channels; channel++) {\n			const src = this.#samples[channel];\n			const dst = output[channel];\n			for (let i = 0; i < count; i++) dst[i] = src[slot(read + i | 0, this.capacity)];\n		}\n		const next = pack(epochOf(state), read + count | 0);\n		if (Atomics.compareExchange(this.#state, 0, state, next) !== state) {\n			for (let channel = 0; channel < this.channels; channel++) output[channel].fill(0, 0, count);\n			return 0;\n		}\n		return count;\n	}\n	/**\n	* Update the target latency in samples. Main thread only.\n	*\n	* Buffered, a deeper floor parks playback until it refills. Live, the depth isn't held to it: the\n	* clock alignment moves the playhead when it strays, and the floor only decides when a stalled ring\n	* starts again and where an overfull one skips back to.\n	*/\n	setLatency(samples) {\n		const previous = Atomics.exchange(this.#control, LATENCY, samples);\n		if (this.buffered && previous > 0 && samples > previous) {\n			Atomics.store(this.#control, STALLED, 1);\n			this.#step(2);\n		}\n		this.#resume();\n	}\n	/**\n	* Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or\n	* hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY and its headroom,\n	* which the reader would skip straight back off. Main thread only.\n	*/\n	align(timestamp, tolerance) {\n		if (!this.#anchored || this.stalled) return;\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate) - this.#anchor | 0;\n		const error = target - (readOf(Atomics.load(this.#state, 0)) - Atomics.load(this.#control, HOLD)) | 0;\n		if (Math.abs(error) <= Second.fromMicro(tolerance) * this.rate) {\n			Atomics.store(this.#control, SPEED, speedPpm(this.#slew.update(error)));\n			return;\n		}\n		this.#slew.reset();\n		Atomics.store(this.#control, SPEED, 0);\n		if (error > 0) {\n			Atomics.store(this.#control, HOLD, 0);\n			this.#advance(target);\n			return;\n		}\n		const room = Atomics.load(this.#control, LATENCY) + headroomSamples(this.rate) - this.length;\n		Atomics.store(this.#control, HOLD, Math.max(0, Math.min(-error, room)));\n	}\n	/**\n	* Drop buffered samples at or after `timestamp`, keeping whatever is already due.\n	* Main thread only.\n	*\n	* A successor track overwrites the slots its own samples land on, but anything the previous\n	* track wrote beyond them would otherwise still play once the successor runs out.\n	*/\n	truncate(timestamp) {\n		const target = Math.round(Second.fromMicro(timestamp) * this.rate) - this.#anchor | 0;\n		if ((Atomics.load(this.#control, WRITE) - target | 0) <= 0) return;\n		this.#step(1);\n		for (;;) {\n			const write = Atomics.load(this.#control, WRITE);\n			const clamped = i32Max(target, readOf(Atomics.load(this.#state, 0)));\n			if ((write - clamped | 0) <= 0) break;\n			if (Atomics.compareExchange(this.#control, WRITE, write, clamped) === write) break;\n		}\n		this.#step(1);\n	}\n	/**\n	* Flush buffered samples and re-stall, ready to anchor the next utterance (buffered mode).\n	* Main thread only. The worklet reader sees STALLED and stops until the next insert.\n	*/\n	reset() {\n		this.#anchored = false;\n		Atomics.store(this.#control, STALLED, 1);\n		Atomics.store(this.#control, HOLD, 0);\n		Atomics.store(this.#control, SPEED, 0);\n		this.#slew.reset();\n		const write = Atomics.load(this.#control, WRITE);\n		const state = Atomics.load(this.#state, 0);\n		Atomics.store(this.#state, 0, pack(epochOf(state), write));\n	}\n	/**\n	* Allocate a new ring with `newCapacity` samples and copy the unread window\n	* [READ, WRITE) plus control state into it. Used when growing capacity so\n	* we don't drop buffered audio. If `newCapacity` is smaller than the unread\n	* span, the oldest samples are truncated.\n	*\n	* Main thread only. `resize()` reads from the source `SharedRingBuffer` and\n	* writes into a freshly allocated buffer from `allocSharedRingBuffer`, so it\n	* relies on the same invariant as `insert()`: no concurrent main-thread\n	* writers. The AudioWorklet reader is tolerated via the CAS discipline used\n	* by READ/WRITE elsewhere.\n	*/\n	resize(newCapacity) {\n		const init = allocSharedRingBuffer(this.channels, newCapacity, this.rate, this.buffered);\n		const dst = new SharedRingBuffer(init);\n		dst.#anchored = this.#anchored;\n		dst.#anchor = this.#anchor;\n		dst.#slew = this.#slew;\n		const state = Atomics.load(this.#state, 0);\n		const read = readOf(state);\n		const write = Atomics.load(this.#control, WRITE);\n		const latency = Atomics.load(this.#control, LATENCY);\n		const stalled = Atomics.load(this.#control, STALLED);\n		const available = write - read | 0;\n		const copyCount = Math.max(0, Math.min(available, dst.capacity));\n		const copyStart = write - copyCount | 0;\n		const lead = copyCount < dst.capacity && copyCount < this.capacity ? 1 : 0;\n		for (let channel = 0; channel < this.channels; channel++) {\n			const src = this.#samples[channel];\n			const out = dst.#samples[channel];\n			for (let i = -lead; i < copyCount; i++) {\n				const idx = copyStart + i | 0;\n				out[slot(idx, dst.capacity)] = src[slot(idx, this.capacity)];\n			}\n		}\n		Atomics.store(dst.#control, TIMELINE, Atomics.load(this.#control, TIMELINE));\n		Atomics.store(dst.#state, 0, pack(epochOf(state), copyStart));\n		Atomics.store(dst.#control, WRITE, write);\n		Atomics.store(dst.#control, LATENCY, latency);\n		Atomics.store(dst.#control, STALLED, stalled);\n		Atomics.store(dst.#control, HOLD, Atomics.load(this.#control, HOLD));\n		Atomics.store(dst.#control, SPEED, Atomics.load(this.#control, SPEED));\n		dst.#position = this.#foldRead(read) + (copyStart - read | 0);\n		dst.#lastRead = copyStart;\n		return dst;\n	}\n	/**\n	* Fold an observed READ into `#position`, so the returned offset keeps counting up across\n	* the i32 wrap. Idempotent: folding the same value twice adds a zero delta.\n	*/\n	#foldRead(read) {\n		this.#position += read - this.#lastRead | 0;\n		this.#lastRead = read;\n		return this.#position;\n	}\n	/** `#foldRead` against the current READ. */\n	#unwrapRead() {\n		return this.#foldRead(readOf(Atomics.load(this.#state, 0)));\n	}\n	/**\n	* Current playback timestamp derived from READ position.\n	*\n	* Main thread only, and stateful: it advances the unwrapped read position, so it has to be\n	* polled rather than sampled once. See `#position`.\n	*/\n	get timestamp() {\n		return Micro.fromSecond((this.#anchor + this.#unwrapRead()) / this.rate);\n	}\n	/** Whether an insert has anchored the ring since it was created or reset. Main thread only. */\n	get anchored() {\n		return this.#anchored;\n	}\n	/** Whether the buffer is stalled (waiting to fill). */\n	get stalled() {\n		return Atomics.load(this.#control, STALLED) === 1;\n	}\n	/**\n	* Number of buffered samples (WRITE - READ).\n	*\n	* Non-atomic: WRITE and READ are loaded separately, so a concurrent\n	* writer/reader can make the two loads inconsistent. Intended for\n	* tests and diagnostics, not control-flow decisions.\n	*/\n	get length() {\n		return Atomics.load(this.#control, WRITE) - readOf(Atomics.load(this.#state, 0)) | 0;\n	}\n};\n//#endregion\n//#region src/audio/render-worklet.ts\nvar Render = class extends AudioWorkletProcessor {\n	#backend;\n	#underflow = 0;\n	#stateCounter = 0;\n	#epoch = 0;\n	constructor() {\n		super();\n		this.port.onmessage = (event) => {\n			const msg = event.data;\n			if (msg.type === \"init-shared\") {\n				console.log(\"[audio-worklet] init-shared: using SharedArrayBuffer path\");\n				const previous = this.#backend instanceof SharedRingBuffer ? this.#backend : void 0;\n				this.#backend = new SharedRingBuffer(msg, previous);\n				this.#underflow = 0;\n			} else if (msg.type === \"init-post\") {\n				console.log(\"[audio-worklet] init-post: using postMessage path\");\n				this.#backend = new AudioRingBuffer(msg);\n				this.#underflow = 0;\n			} else if (msg.type === \"data\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.write(msg.timestamp, msg.data);\n			} else if (msg.type === \"latency\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.resize(msg.latency);\n			} else if (msg.type === \"align\") {\n				if (this.#backend instanceof AudioRingBuffer) {\n					const late = Math.max(0, currentTime - msg.at) * 1e6;\n					this.#backend.align(msg.timestamp + late, msg.tolerance);\n				}\n			} else if (msg.type === \"truncate\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.truncate(msg.timestamp);\n			} else if (msg.type === \"reset\") {\n				if (this.#backend instanceof AudioRingBuffer) this.#backend.reset();\n				this.#epoch = msg.epoch;\n			}\n		};\n	}\n	process(_inputs, outputs, _parameters) {\n		const output = outputs[0];\n		const backend = this.#backend;\n		const samplesRead = backend?.read(output) ?? 0;\n		if (samplesRead < output[0].length) this.#underflow += output[0].length - samplesRead;\n		else if (this.#underflow > 0 && backend) {\n			console.debug(`audio underflow: ${Math.round(1e3 * this.#underflow / backend.rate)}ms`);\n			this.#underflow = 0;\n		}\n		if (backend instanceof AudioRingBuffer) {\n			this.#stateCounter++;\n			if (this.#stateCounter >= 5) {\n				this.#stateCounter = 0;\n				const state = {\n					type: \"state\",\n					timestamp: backend.timestamp,\n					stalled: backend.stalled,\n					anchored: backend.anchored,\n					epoch: this.#epoch\n				};\n				this.port.postMessage(state);\n			}\n		}\n		return true;\n	}\n};\nregisterProcessor(\"render\", Render);\n//#endregion\n"], { type: "application/javascript" }), Ne = URL.createObjectURL(Me), Pe = class {
 	#e = 0;
 	#t;
 	#n;
@@ -560,7 +626,7 @@ var N = class {
 	#o() {
 		this.#r = void 0, this.#a = void 0;
 	}
-}, Oe = class {
+}, Fe = class {
 	#e;
 	constructor(e) {
 		this.#e = e;
@@ -568,8 +634,8 @@ var N = class {
 	drop() {
 		return this.#e !== 0 && (this.#e--, !0);
 	}
-}, ke = 3, Ae = 5e3, je = 1e3, Me = 3e4, Ne = 12e4;
-function Pe(e) {
+}, Ie = 3, Le = 5e3, Re = 1e3, ze = 3e4, Be = 12e4;
+function Ve(e) {
 	let t = e[0];
 	if (t === void 0) return;
 	let n = t >> 3, r = n < 12 ? [
@@ -588,7 +654,7 @@ function Pe(e) {
 		count: a
 	} : void 0;
 }
-var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
+var He = 2e3, Ue = 3e4, We = 250, Ge = 1e3, Ke = r.Milli(10), L = class {
 	in;
 	source;
 	sync;
@@ -605,11 +671,11 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 	#t = new a([]);
 	#n;
 	#r = new a(void 0);
-	#i = new De();
-	#a = new Ce();
+	#i = new Pe();
+	#a = new je();
 	#o;
 	#s;
-	#c = new b();
+	#c = new x();
 	#l = new a(void 0);
 	#u = new a(0);
 	#d = new i();
@@ -618,22 +684,22 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 	constructor(e) {
 		this.in = { enabled: o(e?.enabled ?? !0) }, this.source = e.source, this.sync = e.sync, this.#d.cleanup(this.sync.register(this.source.out.jitter)), this.#d.cleanup(this.sync.registerOutput(this.#l)), this.#f = this.#d.computed((e) => {
 			let t = e.get(this.source.out.config);
-			return t ? be(t) : void 0;
+			return t ? Oe(t) : void 0;
 		}), this.#p = this.#d.computed((e) => {
 			let t = e.get(this.source.out.config);
-			return t ? j(t) : void 0;
+			return t ? F(t) : void 0;
 		}), this.#d.run(this.#h.bind(this)), this.#d.run(this.#g.bind(this)), this.#d.run(this.#_.bind(this)), this.#d.run(this.#v.bind(this)), this.#d.run(this.#y.bind(this)), this.#d.run(this.#b.bind(this)), this.#d.run(this.#m.bind(this));
 	}
 	#m(e) {
 		if (!e.get(this.in.enabled) || e.get(this.sync.out.instant)) return;
 		let t, n, r = -Infinity;
 		e.interval(() => {
-			let e = this.#e.timestamp.peek(), i = e !== void 0 && this.#e.buffered.peek().some((t) => t.end > e + je);
+			let e = this.#e.timestamp.peek(), i = e !== void 0 && this.#e.buffered.peek().some((t) => t.end > e + Re);
 			if (e !== t || !i) {
 				t = e, n = void 0;
 				return;
 			}
-			if (n ??= performance.now(), performance.now() - n < Ae) return;
+			if (n ??= performance.now(), performance.now() - n < Le) return;
 			n = void 0;
 			let a = this.#e.context.peek();
 			if (console.warn("audio: playhead wedged", {
@@ -644,7 +710,7 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 				a.resume().catch(() => {});
 				return;
 			}
-			performance.now() - r < Me || (r = performance.now(), this.#u.update((e) => e + 1));
+			performance.now() - r < ze || (r = performance.now(), this.#u.update((e) => e + 1));
 		}, 1e3);
 	}
 	#h(e) {
@@ -658,14 +724,14 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 			sampleRate: n
 		});
 		e.set(this.#e.context, a), e.cleanup(() => a.close()), e.spawn(async () => {
-			if (!await e.race(a.audioWorklet.addModule(Ee).then(() => !0))) return;
+			if (!await e.race(a.audioWorklet.addModule(Ne).then(() => !0))) return;
 			let t = new AudioWorkletNode(a, "render", {
 				channelCount: i,
 				channelCountMode: "explicit",
 				outputChannelCount: [i]
 			});
 			e.cleanup(() => t.disconnect());
-			let o = this.sync.out.delay.peek(), s = M(n, o), c = this.sync.out.buffered.peek(), l = de(t, i, n, s, c);
+			let o = this.sync.out.delay.peek(), s = re(n, o), c = this.sync.out.buffered.peek(), l = ye(t, i, n, s, c);
 			this.#n = l, e.cleanup(() => {
 				l.close(), this.#n = void 0;
 			}), e.run((e) => {
@@ -690,16 +756,16 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 		let t = this.#n;
 		if (!t) return;
 		let n = r.Milli.sub(e.get(this.#l) ?? r.Milli.zero, e.get(this.sync.out.presentation));
-		t.setLatency(M(t.rate, r.Milli.sub(e.get(this.sync.out.delay), n)));
+		t.setLatency(re(t.rate, r.Milli.sub(e.get(this.sync.out.delay), n)));
 	}
 	#v(e) {
 		let t = e.get(this.#e.context);
 		if (!t || typeof e.get(this.sync.in.delay) == "number" || e.get(this.sync.out.instant) || e.get(this.sync.out.buffered)) return;
 		let n = () => {
 			let e = r.Milli(((t.outputLatency || 0) + (t.baseLatency || 0)) * 1e3), n = this.#l.peek();
-			(n === void 0 || Math.abs(e - n) >= ze) && this.#l.set(e);
+			(n === void 0 || Math.abs(e - n) >= Ke) && this.#l.set(e);
 		};
-		n(), e.interval(n, Re), e.cleanup(() => this.#l.set(void 0));
+		n(), e.interval(n, Ge), e.cleanup(() => this.#l.set(void 0));
 	}
 	#y(e) {
 		let t = e.get(this.#e.root), n = e.get(this.#e.context);
@@ -707,8 +773,8 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 			let e = this.#n, t = this.sync.now();
 			if (!e || t === void 0 || n.state !== "running") return;
 			let i = r.Milli.sub(this.#l.peek() ?? r.Milli.zero, this.sync.out.presentation.peek());
-			e.align(r.Micro.fromMilli(r.Milli.add(t, i)), Ie, n.currentTime);
-		}, Le);
+			e.align(r.Micro.fromMilli(r.Milli.add(t, i)), Ue, n.currentTime);
+		}, We);
 	}
 	#b(e) {
 		if (e.get(this.#c.count), !e.get(this.in.enabled) || e.get(this.sync.out.instant)) return;
@@ -721,7 +787,7 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 		let i = r.decoder, a = t.relativeBroadcast(e, r.broadcast);
 		if (!a) return;
 		this.#a.opened(), this.#s = void 0;
-		let o = _(e, {
+		let o = v(e, {
 			broadcast: a,
 			track: n,
 			priority: c.PRIORITY.audio,
@@ -741,7 +807,7 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 			this.#e.buffered.update(() => u.mergeBufferedRanges(t, n));
 		}), e.spawn(async () => {
 			if (!await d.Libav.polyfill()) return;
-			let t = new Oe(ke), i = new AudioDecoder({
+			let t = new Fe(Ie), i = new AudioDecoder({
 				output: (e) => {
 					let n = this.#i.span(e);
 					if (t.drop()) {
@@ -764,7 +830,7 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 			i.configure(s);
 			let c = this.#C(), l;
 			for (;;) {
-				let t = await v(o);
+				let t = await y(o);
 				if ((t === void 0 || t.end !== void 0 || t.discontinuity !== (l ?? t.discontinuity)) && !await this.#w(e, i, s, c, c.flush()) || !t) break;
 				if (l = t.discontinuity, t.frame === void 0 || t.end !== void 0) {
 					this.#A(t) && (i.reset(), i.configure(s), c.reset());
@@ -781,7 +847,7 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 	}
 	#S(e, t, n) {
 		if (n.container.kind !== "cmaf") return;
-		let i = g(n.container.init), a = u.Cmaf.decodeInitSegment(i), o = n.description ? d.Hex.toBytes(n.description) : a.description, s = n.codec === "opus" && o ? d.Opus.preSkip(o) : 0;
+		let i = _(n.container.init), a = u.Cmaf.decodeInitSegment(i), o = n.description ? d.Hex.toBytes(n.description) : a.description, s = n.codec === "opus" && o ? d.Opus.preSkip(o) : 0;
 		this.#i.clear(s);
 		let c = n.codec === "opus" ? void 0 : n.description ? d.Hex.toBytes(n.description) : a.description, l = new u.Consumer(t, {
 			format: new u.Cmaf.Format(a),
@@ -808,7 +874,7 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 			t.configure(i);
 			let a = this.#C(), o;
 			for (;;) {
-				let n = await v(l);
+				let n = await y(l);
 				if ((n === void 0 || n.end !== void 0 || n.discontinuity !== (o ?? n.discontinuity)) && !await this.#w(e, t, i, a, a.flush()) || !n) break;
 				if (o = n.discontinuity, n.frame === void 0) {
 					this.#A(n) && (t.reset(), t.configure(i), a.reset());
@@ -824,10 +890,10 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 		});
 	}
 	#C() {
-		return this.sync.out.buffered.peek() ? new N(() => ({
+		return this.sync.out.buffered.peek() ? new I(() => ({
 			floor: r.Micro.fromMilli(this.sync.out.delay.peek()),
 			maxDelay: r.Micro.fromMilli(this.sync.out.maxAge.peek())
-		})) : new N(void 0);
+		})) : new I(void 0);
 	}
 	async #w(e, t, n, r, i) {
 		for (let a of i) {
@@ -843,8 +909,8 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 		return !0;
 	}
 	#T(e, t) {
-		let n = Pe(t.payload), r = this.#s;
-		if (r && t.timestamp - r.end >= r.frame / 2 && t.timestamp - r.end <= Ne) for (let n = r.end; n + r.frame / 2 <= t.timestamp; n += r.frame) e.decode(new EncodedAudioChunk({
+		let n = Ve(t.payload), r = this.#s;
+		if (r && t.timestamp - r.end >= r.frame / 2 && t.timestamp - r.end <= Be) for (let n = r.end; n + r.frame / 2 <= t.timestamp; n += r.frame) e.decode(new EncodedAudioChunk({
 			type: "key",
 			timestamp: n,
 			data: new Uint8Array([r.toc & 252])
@@ -857,7 +923,7 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 	}
 	#E(e, t = this.#i.span(e)) {
 		let { frameOffset: n, frames: i } = t, { timestamp: a } = t, o = this.#o;
-		o !== void 0 && Math.abs(a - o) <= Fe && (a = o);
+		o !== void 0 && Math.abs(a - o) <= He && (a = o);
 		let s = r.Milli.fromMicro(a);
 		if (i === 0) {
 			e.close();
@@ -927,9 +993,9 @@ var Fe = 2e3, Ie = 3e4, Le = 250, Re = 1e3, ze = r.Milli(10), P = class {
 	close() {
 		this.#d.close();
 	}
-	static supported = Be;
+	static supported = qe;
 };
-async function Be(e) {
+async function qe(e) {
 	if (!c.containerSupported(e.container)) {
 		let t = e.container.kind === "unknown" ? e.container.raw.kind : e.container.kind;
 		return console.warn(`audio: ignoring rendition with unknown container: ${t}`), !1;
@@ -939,7 +1005,7 @@ async function Be(e) {
 	if (e.codec !== "opus") {
 		if (e.description) t = d.Hex.toBytes(e.description);
 		else if (e.container.kind === "cmaf") try {
-			t = u.Cmaf.decodeInitSegment(g(e.container.init)).description;
+			t = u.Cmaf.decodeInitSegment(_(e.container.init)).description;
 		} catch (t) {
 			return console.warn(`audio: malformed CMAF init segment for codec ${e.codec}`, t), !1;
 		}
@@ -951,7 +1017,7 @@ async function Be(e) {
 }
 //#endregion
 //#region src/audio/emitter.ts
-var F = .001, I = .2, L = class {
+var R = .001, z = .2, B = class {
 	source;
 	in;
 	#e = { enabled: new a(!1) };
@@ -978,13 +1044,13 @@ var F = .001, I = .2, L = class {
 			if (!t) return;
 			e.cleanup(() => t.gain.cancelScheduledValues(t.context.currentTime));
 			let n = e.get(this.in.volume);
-			n < F ? (t.gain.exponentialRampToValueAtTime(F, t.context.currentTime + I), t.gain.setValueAtTime(0, t.context.currentTime + I + .01)) : t.gain.exponentialRampToValueAtTime(n, t.context.currentTime + I);
+			n < R ? (t.gain.exponentialRampToValueAtTime(R, t.context.currentTime + z), t.gain.setValueAtTime(0, t.context.currentTime + z + .01)) : t.gain.exponentialRampToValueAtTime(n, t.context.currentTime + z);
 		});
 	}
 	close() {
 		this.#t.close();
 	}
-}, R = class {
+}, V = class {
 	in;
 	#e = {
 		catalog: new a(void 0),
@@ -1029,7 +1095,7 @@ var F = .001, I = .2, L = class {
 			config: t[n.name]
 		};
 		else if (r = this.#a(t), !r) return;
-		e.set(this.#e.track, r.track), e.set(this.#e.config, r.config), e.set(this.#e.jitter, xe(r.config));
+		e.set(this.#e.track, r.track), e.set(this.#e.config, r.config), e.set(this.#e.jitter, ke(r.config));
 	}
 	#a(e) {
 		let t = Object.entries(e);
@@ -1051,20 +1117,20 @@ var F = .001, I = .2, L = class {
 	close() {
 		this.#t.close();
 	}
-}, Ve = 48e3, z = 2;
-function He(e) {
+}, Je = 48e3, H = 2;
+function Ye(e) {
 	let t = "";
 	for (let n = 0; n < e.length; n++) t += e[n].toString(16).padStart(2, "0");
 	return t;
 }
-function B(e) {
+function Xe(e) {
 	let t;
 	try {
-		t = e.initData ? g(e.initData) : void 0;
+		t = e.initData ? _(e.initData) : void 0;
 	} catch {
 		t = void 0;
 	}
-	let n = t ? He(t) : void 0;
+	let n = t ? Ye(t) : void 0;
 	switch (e.packaging) {
 		case "cmaf": return !e.initData || !t ? void 0 : {
 			container: {
@@ -1084,12 +1150,12 @@ function B(e) {
 		default: return;
 	}
 }
-function V(e) {
+function Ze(e) {
 	if (!(e <= 0)) return l(Math.ceil(e));
 }
-function Ue(e) {
+function Qe(e) {
 	if (!e.codec) return;
-	let t = B(e);
+	let t = Xe(e);
 	if (!t) return;
 	let { container: n, description: r } = t;
 	return {
@@ -1102,36 +1168,36 @@ function Ue(e) {
 		bitrate: e.bitrate == null ? void 0 : l(e.bitrate),
 		stalled: e.stalled,
 		jitter: e.jitter == null ? void 0 : l(e.jitter),
-		delay: e.delay == null ? void 0 : V(e.delay)
+		delay: e.delay == null ? void 0 : Ze(e.delay)
 	};
 }
-function We(e) {
+function $e(e) {
 	if (!e.codec) return;
 	let t = (() => {
-		if (!e.channelConfig) return z;
+		if (!e.channelConfig) return H;
 		let t = Number.parseInt(e.channelConfig, 10);
-		return Number.isFinite(t) ? t : z;
-	})(), n = B(e);
+		return Number.isFinite(t) ? t : H;
+	})(), n = Xe(e);
 	if (!n) return;
 	let { container: r, description: i } = n;
 	return {
 		codec: e.codec,
 		container: r,
 		description: i,
-		sampleRate: l(e.samplerate ?? Ve),
+		sampleRate: l(e.samplerate ?? Je),
 		numberOfChannels: l(t),
 		bitrate: e.bitrate == null ? void 0 : l(e.bitrate),
 		jitter: e.jitter == null ? void 0 : l(e.jitter),
-		delay: e.delay == null ? void 0 : V(e.delay)
+		delay: e.delay == null ? void 0 : Ze(e.delay)
 	};
 }
-function Ge(e) {
+function et(e) {
 	let t = {}, n = {};
 	for (let r of e.tracks) if (r.role === "video") {
-		let e = Ue(r);
+		let e = Qe(r);
 		e && (t[r.name] = e);
 	} else if (r.role === "audio") {
-		let e = We(r);
+		let e = $e(r);
 		e && (n[r.name] = e);
 	}
 	let r = {};
@@ -1139,39 +1205,39 @@ function Ge(e) {
 }
 //#endregion
 //#region src/broadcast.ts
-function H(e, t) {
+function U(e, t) {
 	return Object.fromEntries(Object.entries(e).filter(([, e]) => t(e.broadcast)));
 }
-function Ke(e, t) {
+function tt(e, t) {
 	return {
 		...e,
 		video: e.video ? {
 			...e.video,
-			renditions: H(e.video.renditions, t)
+			renditions: U(e.video.renditions, t)
 		} : void 0,
 		audio: e.audio ? {
 			...e.audio,
-			renditions: H(e.audio.renditions, t)
+			renditions: U(e.audio.renditions, t)
 		} : void 0,
 		text: e.text ? {
 			...e.text,
-			renditions: H(e.text.renditions, t)
+			renditions: U(e.text.renditions, t)
 		} : void 0,
 		json: e.json ? {
 			...e.json,
-			tracks: H(e.json.tracks, t)
+			tracks: U(e.json.tracks, t)
 		} : void 0,
 		binary: e.binary ? {
 			...e.binary,
-			tracks: H(e.binary.tracks, t)
+			tracks: U(e.binary.tracks, t)
 		} : void 0
 	};
 }
-var qe = [
+var nt = [
 	...c.FORMATS,
 	"hangz",
 	"manual"
-], U = class {
+], rt = class {
 	in;
 	#e = {
 		status: new a("offline"),
@@ -1182,7 +1248,7 @@ var qe = [
 	#t = new a(void 0);
 	#n = new a(!1);
 	#r = new a(void 0);
-	#i = new b();
+	#i = new x();
 	#a;
 	constructor(e) {
 		if (e && "reload" in e) throw Error("Watch.Broadcast: `reload` was renamed to `announced`");
@@ -1212,7 +1278,7 @@ var qe = [
 	}
 	#s(e) {
 		let t = e.get(this.#r);
-		e.set(this.#e.catalog, t ? Ke(t, (t) => this.#p(e, t) !== void 0) : void 0);
+		e.set(this.#e.catalog, t ? tt(t, (t) => this.#p(e, t) !== void 0) : void 0);
 	}
 	#c(e, t) {
 		this.#n.set(!0);
@@ -1276,7 +1342,7 @@ var qe = [
 			let e = s.ordered();
 			l = async () => {
 				let t = await p.fetch(e);
-				return t ? Ge(t) : void 0;
+				return t ? et(t) : void 0;
 			};
 		}
 		e.spawn(async () => {
@@ -1321,13 +1387,13 @@ var qe = [
 	close() {
 		this.#a.close();
 	}
-}, W = 20, G = 100, K = 2e3, Je = 1e3, Ye = .98, Xe = .97, q = 50, Ze = 3e4, Qe = 1e3, $e = .85, et = 5e3, tt = 6e4, nt = 1e4, rt = 80, it = class {
+}, W = 20, G = 100, it = 2e3, at = 1e3, ot = .98, st = .97, K = 50, ct = 3e4, lt = 1e3, ut = .85, dt = 5e3, ft = 6e4, pt = 1e4, mt = 80, ht = class {
 	#e = new Float64Array(G);
 	#t = 0;
 	#n;
 	#r;
 	#i = 300;
-	#a = et;
+	#a = dt;
 	#o;
 	#s = Infinity;
 	#c;
@@ -1348,30 +1414,30 @@ var qe = [
 			let n = this.#e[e];
 			this.#e[e] = 0, this.#e[Math.max(0, e - t)] += n;
 		}
-		this.#t = Math.max(0, this.#t - e), this.#s = Infinity, this.#c = void 0, this.#r = void 0, this.#i = Math.max(300, Math.ceil((this.#i - e) / q) * q);
+		this.#t = Math.max(0, this.#t - e), this.#s = Infinity, this.#c = void 0, this.#r = void 0, this.#i = Math.max(300, Math.ceil((this.#i - e) / K) * K);
 	}
 	add(e, t) {
-		return this.#s = Math.min(this.#s, e), this.#c === void 0 ? this.#c = t + nt : t >= this.#c && (this.#s >= rt && (this.#l = this.#s), this.#s = Infinity, this.#c = t + nt), e >= K ? this.#i : (this.#n === void 0 ? this.#n = t + Je : t >= this.#n && (this.#u(t), this.#t = 0, this.#n = t + Je), this.#t = Math.max(this.#t, e), this.#i);
+		return this.#s = Math.min(this.#s, e), this.#c === void 0 ? this.#c = t + pt : t >= this.#c && (this.#s >= mt && (this.#l = this.#s), this.#s = Infinity, this.#c = t + pt), e >= it ? this.#i : (this.#n === void 0 ? this.#n = t + at : t >= this.#n && (this.#u(t), this.#t = 0, this.#n = t + at), this.#t = Math.max(this.#t, e), this.#i);
 	}
 	#u(e) {
-		let t = this.#i > Qe, n = t ? $e : Ye;
+		let t = this.#i > lt, n = t ? ut : ot;
 		for (let e = 0; e < G; e++) this.#e[e] *= n;
 		this.#e[Math.floor(Math.max(0, this.#t) / W)] += 1 - n;
 		let r = 0;
-		for (let e = this.#e[0]; e < Xe && r < 99;) e += this.#e[++r];
-		let i = (r + 2) * W, a = Math.min(K, Math.max(300, Math.ceil(i / q) * q));
-		if (this.#o !== void 0 && e - this.#o >= tt && (this.#o = void 0, t || (this.#a = et)), a >= this.#i) {
-			a > Qe && !t && this.#o !== void 0 && (this.#a = Math.min(this.#a * 2, Ze)), this.#i = a, this.#r = void 0;
+		for (let e = this.#e[0]; e < st && r < 99;) e += this.#e[++r];
+		let i = (r + 2) * W, a = Math.min(it, Math.max(300, Math.ceil(i / K) * K));
+		if (this.#o !== void 0 && e - this.#o >= ft && (this.#o = void 0, t || (this.#a = dt)), a >= this.#i) {
+			a > lt && !t && this.#o !== void 0 && (this.#a = Math.min(this.#a * 2, ct)), this.#i = a, this.#r = void 0;
 			return;
 		}
-		this.#r ??= e, e - this.#r >= (t ? this.#a : Ze) && (t && (this.#o = e), this.#i = a, this.#r = void 0);
+		this.#r ??= e, e - this.#r >= (t ? this.#a : ct) && (t && (this.#o = e), this.#i = a, this.#r = void 0);
 	}
-}, at = r.Milli(20), ot = r.Milli(100), st = r.Milli(3e3), ct = class e {
+}, gt = r.Milli(20), _t = r.Milli(100), vt = r.Milli(3e3), yt = class e {
 	in;
 	#e = {
 		reference: new a(void 0),
 		delay: new a(r.Milli.zero),
-		jitter: new a(ot),
+		jitter: new a(_t),
 		timestamp: new a(void 0),
 		buffered: new a(!1),
 		maxAge: new a(r.Milli.zero),
@@ -1418,7 +1484,7 @@ var qe = [
 	}
 	#f(e) {
 		if (e.get(this.in.delay) !== "adaptive") return;
-		let t = new it();
+		let t = new ht();
 		this.#o = t, this.#s.set(r.Milli(t.delay)), e.cleanup(() => {
 			this.#o = void 0;
 		});
@@ -1436,11 +1502,11 @@ var qe = [
 		let n = e.get(this.in.probe)?.rtt;
 		if (n !== void 0) {
 			this.#n = this.#n === void 0 ? n : Math.min(this.#n, n);
-			let e = r.Milli(Math.max(at, this.#n * 1.25));
+			let e = r.Milli(Math.max(gt, this.#n * 1.25));
 			this.#e.jitter.set(e);
 			return;
 		}
-		this.#n = void 0, this.#e.jitter.set(ot);
+		this.#n = void 0, this.#e.jitter.set(_t);
 	}
 	#m(e) {
 		let t = e.get(this.in.delay);
@@ -1459,7 +1525,7 @@ var qe = [
 		this.#g(e, t), this.#h(e);
 	}
 	settle() {
-		this.#c = r.Milli.now() + st;
+		this.#c = r.Milli.now() + vt;
 	}
 	#h(e) {
 		let t = this.#o;
@@ -1537,16 +1603,16 @@ var qe = [
 	close() {
 		this.#l.close();
 	}
-}, lt = ":where([part=captions]){--overlay-padding:1%;--cue-color:white;--cue-bg-color:#000c;--cue-font-size:calc(var(--overlay-height) / 100 * 5);--cue-line-height:calc(var(--cue-font-size) * 1.2);--cue-padding-x:calc(var(--cue-font-size) * .6);--cue-padding-y:calc(var(--cue-font-size) * .4);z-index:1;contain:content;margin:var(--overlay-padding);font-size:var(--cue-font-size);box-sizing:border-box;pointer-events:none;user-select:none;word-spacing:normal;word-break:break-word;font-family:sans-serif;position:absolute;inset:0}:where([part=captions]>[part=cue-display]){contain:content;top:var(--cue-top);left:var(--cue-left);right:var(--cue-right);bottom:var(--cue-bottom);width:var(--cue-width,auto);height:var(--cue-height,auto);box-sizing:border-box;transform:var(--cue-transform);text-align:var(--cue-text-align);writing-mode:var(--cue-writing-mode,unset);white-space:pre-line;direction:ltr;unicode-bidi:plaintext;min-width:min-content;min-height:min-content;position:absolute;overflow:visible}:where([data-dir=rtl] [part=cue-display]){direction:rtl}:where([part=captions] [part=cue]){padding:var(--cue-padding-y) var(--cue-padding-x);line-height:var(--cue-line-height);background-color:var(--cue-bg-color);box-sizing:border-box;color:var(--cue-color);box-shadow:var(--cue-box-shadow);white-space:var(--cue-white-space,pre-wrap);outline:var(--cue-outline);text-shadow:var(--cue-text-shadow);display:inline-block}:where([part=captions] [part=cue-display][data-vertical] [part=cue]){padding:var(--cue-padding-x) var(--cue-padding-y)}\n:where([part=captions] [part=region]){width:var(--region-width);height:var(--region-height);min-height:0;max-height:var(--region-height);writing-mode:horizontal-tb;top:calc(var(--region-top,var(--overlay-height) * var(--region-viewport-anchor-y) / 100 - var(--region-height) * var(--region-anchor-y) / 100));left:var(--region-left,calc(calc(var(--region-viewport-anchor-x) * 1%) - calc(var(--region-width) * var(--region-anchor-x) / 100)));right:var(--region-right);bottom:var(--region-bottom);overflow-wrap:break-word;box-sizing:border-box;flex-flow:column;justify-content:flex-start;display:inline-flex;position:absolute;overflow:hidden}:where([part=captions] [part=region][data-scroll=up]){justify-content:end}:where([part=captions] [part=region][data-active][data-scroll=up]){transition:top .433s}:where([part=captions] [part=region]>[part=cue-display]){width:auto;left:var(--cue-offset);height:var(--cue-height,auto);text-align:var(--cue-text-align);unicode-bidi:plaintext;margin-top:1px;position:relative}:where([part=captions] [part=region] [part=cue]){padding:calc(var(--cue-padding-y) / 2) var(--cue-padding-x);border-radius:0;position:relative}", ut = r.Milli(3e4), dt = r.Milli(3e4), ft = r.Milli(1e3);
-function J(e) {
+}, bt = ":where([part=captions]){--overlay-padding:1%;--cue-color:white;--cue-bg-color:#000c;--cue-font-size:calc(var(--overlay-height) / 100 * 5);--cue-line-height:calc(var(--cue-font-size) * 1.2);--cue-padding-x:calc(var(--cue-font-size) * .6);--cue-padding-y:calc(var(--cue-font-size) * .4);z-index:1;contain:content;margin:var(--overlay-padding);font-size:var(--cue-font-size);box-sizing:border-box;pointer-events:none;user-select:none;word-spacing:normal;word-break:break-word;font-family:sans-serif;position:absolute;inset:0}:where([part=captions]>[part=cue-display]){contain:content;top:var(--cue-top);left:var(--cue-left);right:var(--cue-right);bottom:var(--cue-bottom);width:var(--cue-width,auto);height:var(--cue-height,auto);box-sizing:border-box;transform:var(--cue-transform);text-align:var(--cue-text-align);writing-mode:var(--cue-writing-mode,unset);white-space:pre-line;direction:ltr;unicode-bidi:plaintext;min-width:min-content;min-height:min-content;position:absolute;overflow:visible}:where([data-dir=rtl] [part=cue-display]){direction:rtl}:where([part=captions] [part=cue]){padding:var(--cue-padding-y) var(--cue-padding-x);line-height:var(--cue-line-height);background-color:var(--cue-bg-color);box-sizing:border-box;color:var(--cue-color);box-shadow:var(--cue-box-shadow);white-space:var(--cue-white-space,pre-wrap);outline:var(--cue-outline);text-shadow:var(--cue-text-shadow);display:inline-block}:where([part=captions] [part=cue-display][data-vertical] [part=cue]){padding:var(--cue-padding-x) var(--cue-padding-y)}\n:where([part=captions] [part=region]){width:var(--region-width);height:var(--region-height);min-height:0;max-height:var(--region-height);writing-mode:horizontal-tb;top:calc(var(--region-top,var(--overlay-height) * var(--region-viewport-anchor-y) / 100 - var(--region-height) * var(--region-anchor-y) / 100));left:var(--region-left,calc(calc(var(--region-viewport-anchor-x) * 1%) - calc(var(--region-width) * var(--region-anchor-x) / 100)));right:var(--region-right);bottom:var(--region-bottom);overflow-wrap:break-word;box-sizing:border-box;flex-flow:column;justify-content:flex-start;display:inline-flex;position:absolute;overflow:hidden}:where([part=captions] [part=region][data-scroll=up]){justify-content:end}:where([part=captions] [part=region][data-active][data-scroll=up]){transition:top .433s}:where([part=captions] [part=region]>[part=cue-display]){width:auto;left:var(--cue-offset);height:var(--cue-height,auto);text-align:var(--cue-text-align);unicode-bidi:plaintext;margin-top:1px;position:relative}:where([part=captions] [part=region] [part=cue]){padding:calc(var(--cue-padding-y) / 2) var(--cue-padding-x);border-radius:0;position:relative}", xt = r.Milli(3e4), St = r.Milli(3e4), Ct = r.Milli(1e3);
+function q(e) {
 	return e.replaceAll("&", "&amp;amp;").replaceAll("<", "&amp;lt;").replaceAll(">", "&amp;gt;").replaceAll("\"", "&amp;quot;");
 }
-function Y(e, t) {
+function J(e, t) {
 	let n = e.length;
 	for (; n > 0 && e[n - 1].startTime > t.startTime;) n--;
 	e.splice(n, 0, t);
 }
-function pt(e, t) {
+function wt(e, t) {
 	let { cues: n, clears: r } = e, i = 0;
 	for (let e of r) e >= t && (r[i++] = e);
 	r.length = i;
@@ -1554,7 +1620,7 @@ function pt(e, t) {
 	for (let e of n) e.endTime >= t && (n[a++] = e);
 	return a !== n.length && (n.length = a, !0);
 }
-function mt(e, t) {
+function Tt(e, t) {
 	let { cues: n, clears: r } = e, i = n.indexOf(t), a = i > 0 ? n[i - 1] : void 0;
 	a && a.endTime > t.startTime && (a.endTime = t.startTime);
 	let o = n[i + 1];
@@ -1562,7 +1628,7 @@ function mt(e, t) {
 	let s = r.find((e) => e > t.startTime);
 	s !== void 0 && t.endTime > s && (t.endTime = s);
 }
-function ht(e, t) {
+function Et(e, t) {
 	let { cues: n, clears: r } = e, i = r.length;
 	for (; i > 0 && r[i - 1] > t;) i--;
 	r[i] !== t && r.splice(i, 0, t);
@@ -1574,7 +1640,7 @@ function ht(e, t) {
 		}
 	}
 }
-var gt = class {
+var Dt = class {
 	source;
 	sync;
 	in;
@@ -1606,32 +1672,32 @@ var gt = class {
 			return;
 		}
 		let f = document.createElement("style");
-		f.textContent = lt, i.appendChild(f), e.cleanup(() => f.remove());
+		f.textContent = bt, i.appendChild(f), e.cleanup(() => f.remove());
 		let p = document.createElement("div");
 		p.style.position = "absolute", p.style.inset = "0", p.style.pointerEvents = "none", i.appendChild(p), e.cleanup(() => p.remove());
-		let m = new ee(p);
-		e.cleanup(() => m.destroy());
-		let h = _(e, {
+		let h = new m(p);
+		e.cleanup(() => h.destroy());
+		let g = v(e, {
 			broadcast: l,
 			track: a,
 			priority: c.PRIORITY.text,
 			maxAge: this.sync.out.maxAge
 		});
-		if (!h) return;
-		let g = {
+		if (!g) return;
+		let _ = {
 			cues: [],
 			regions: /* @__PURE__ */ new Map(),
 			clears: []
-		}, v = () => m.changeTrack({
-			cues: [...g.cues],
-			regions: [...g.regions.values()]
-		}), y = () => {
+		}, y = () => h.changeTrack({
+			cues: [..._.cues],
+			regions: [..._.regions.values()]
+		}), b = () => {
 			let t = this.sync.now();
-			t !== void 0 && (m.currentTime = t / 1e3, pt(g, (t - ut) / 1e3) && v()), e.animate(y);
+			t !== void 0 && (h.currentTime = t / 1e3, wt(_, (t - xt) / 1e3) && y()), e.animate(b);
 		};
-		e.animate(y), e.spawn(async () => {
+		e.animate(b), e.spawn(async () => {
 			for (;;) {
-				let n = await h.recvGroup().catch((e) => {
+				let n = await g.recvGroup().catch((e) => {
 					if (!(e instanceof t.Stream)) throw e;
 					console.debug("captions subscription ended", e);
 				});
@@ -1641,14 +1707,14 @@ var gt = class {
 						for (;;) {
 							let e = await n.readFrame();
 							if (!e) break;
-							for (let t of d.decode(e.payload)) await this.#r(o.format, t, g);
+							for (let t of d.decode(e.payload)) await this.#r(o.format, t, _);
 						}
 					} catch (e) {
 						if (!(e instanceof t.Stream)) throw e;
 					} finally {
 						n.close();
 					}
-					v();
+					y();
 				});
 			}
 		});
@@ -1657,34 +1723,34 @@ var gt = class {
 		let r = new TextDecoder().decode(t.payload), i = t.timestamp / 1e6;
 		if (e === "utf8") {
 			if (r.length === 0) {
-				ht(n, i);
+				Et(n, i);
 				return;
 			}
-			let e = new m(i, i + dt / 1e3, J(r));
-			Y(n.cues, e), mt(n, e);
+			let e = new h(i, i + St / 1e3, q(r));
+			J(n.cues, e), Tt(n, e);
 			return;
 		}
 		if (r.length === 0) return;
 		let a;
 		try {
-			a = await h(r, { type: "vtt" });
+			a = await g(r, { type: "vtt" });
 		} catch (e) {
 			console.warn("captions: failed to parse VTT cue", e);
 			return;
 		}
 		let o = a.cues.at(0);
-		!this.#t && o && Math.abs(o.startTime - i) > ft / 1e3 && (this.#t = !0, console.warn(`captions: cue timing is ${(o.startTime - i).toFixed(3)}s off its frame timestamp; the payload must carry absolute times on the media clock`));
+		!this.#t && o && Math.abs(o.startTime - i) > Ct / 1e3 && (this.#t = !0, console.warn(`captions: cue timing is ${(o.startTime - i).toFixed(3)}s off its frame timestamp; the payload must carry absolute times on the media clock`));
 		for (let e of a.regions) n.regions.set(e.id, e);
-		for (let e of a.cues) e.text = J(e.text), Y(n.cues, e);
+		for (let e of a.cues) e.text = q(e.text), J(n.cues, e);
 	}
 	close() {
 		this.#e.close();
 	}
-}, _t = /* @__PURE__ */ new Set(["vtt", "utf8"]);
-function vt(e) {
-	return _t.has(e.format);
+}, Ot = /* @__PURE__ */ new Set(["vtt", "utf8"]);
+function kt(e) {
+	return Ot.has(e.format);
 }
-var yt = class {
+var At = class {
 	in;
 	#e = {
 		catalog: new a(void 0),
@@ -1710,13 +1776,13 @@ var yt = class {
 			e.set(this.#e.track, void 0), e.set(this.#e.config, void 0);
 			return;
 		}
-		vt(r) || console.warn(`captions: unsupported format ${JSON.stringify(r.format)} for track ${n}`), e.set(this.#e.track, n), e.set(this.#e.config, r);
+		kt(r) || console.warn(`captions: unsupported format ${JSON.stringify(r.format)} for track ${n}`), e.set(this.#e.track, n), e.set(this.#e.config, r);
 	}
 	close() {
 		this.#t.close();
 	}
-}, bt = Symbol("supportCacheKey"), xt = 221184e3;
-function X(e) {
+}, jt = Symbol("supportCacheKey"), Mt = 221184e3;
+function Y(e) {
 	return {
 		broadcast: e.broadcast,
 		decoder: {
@@ -1725,37 +1791,37 @@ function X(e) {
 			description: e.description,
 			displayAspectWidth: e.displayAspectWidth,
 			displayAspectHeight: e.displayAspectHeight,
-			optimizeForLatency: e.optimizeForLatency ?? St(e)
+			optimizeForLatency: e.optimizeForLatency ?? Nt(e)
 		}
 	};
 }
-function St(e) {
-	return !e.codedWidth || !e.codedHeight || e.codedWidth * e.codedHeight * (e.framerate ?? 60) <= xt;
+function Nt(e) {
+	return !e.codedWidth || !e.codedHeight || e.codedWidth * e.codedHeight * (e.framerate ?? 60) <= Mt;
 }
-function Ct(e) {
-	return JSON.stringify(X(e).decoder);
+function Pt(e) {
+	return JSON.stringify(Y(e).decoder);
 }
 //#endregion
 //#region src/video/playhead.ts
-var wt = r.Milli(100);
-function Tt(e) {
+var Ft = r.Milli(100);
+function It(e) {
 	let t;
 	return e.jitter === void 0 ? e.framerate && (t = r.Milli(Math.ceil(1e3 / e.framerate))) : t = r.Milli(e.jitter), e.delay === void 0 ? t : r.Milli.add(r.Milli(e.delay), t ?? r.Milli.zero);
 }
-function Et(e) {
-	return e.active === void 0 || r.Milli.add(e.playhead, wt) >= e.active;
+function Lt(e) {
+	return e.active === void 0 || r.Milli.add(e.playhead, Ft) >= e.active;
 }
-function Dt(e) {
+function Rt(e) {
 	return e.active === void 0 ? e.pending : e.pending === void 0 ? e.active : r.Milli.max(e.active, e.pending);
 }
 //#endregion
 //#region src/video/presentation.ts
-function Ot(e = 0) {
+function zt(e = 0) {
 	let t = (e % 360 + 360) % 360;
 	return Math.round(t / 90) % 4 * 90;
 }
-function kt(e, t = 0) {
-	let n = Ot(t);
+function Bt(e, t = 0) {
+	let n = zt(t);
 	return n === 90 || n === 270 ? {
 		width: e.height,
 		height: e.width
@@ -1764,22 +1830,22 @@ function kt(e, t = 0) {
 		height: e.height
 	};
 }
-function Z(e) {
+function X(e) {
 	return Object.is(e, -0) ? 0 : e;
 }
-function At(e, t) {
+function Vt(e, t) {
 	let [n, r, i, a, o, s] = e;
 	return [
-		Z(-n),
-		Z(r),
-		Z(-i),
-		Z(a),
-		Z(t - o),
-		Z(s)
+		X(-n),
+		X(r),
+		X(-i),
+		X(a),
+		X(t - o),
+		X(s)
 	];
 }
-function jt(e, t) {
-	let n = Ot(t?.rotation), r = kt(e, n), i;
+function Ht(e, t) {
+	let n = zt(t?.rotation), r = Bt(e, n), i;
 	switch (n) {
 		case 90:
 			i = [
@@ -1820,14 +1886,14 @@ function jt(e, t) {
 			0
 		];
 	}
-	return t?.flip && (i = At(i, e.width)), {
+	return t?.flip && (i = Vt(i, e.width)), {
 		matrix: i,
 		source: r
 	};
 }
 //#endregion
 //#region src/video/decoder.ts
-var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), It = r.Milli(150), Lt = r.Milli(1e3), Rt = r.Milli(1e4), Q = class {
+var Ut = r.Milli(500), Wt = r.Milli(3e3), Gt = r.Milli(1e3), Kt = r.Milli(1e3), qt = r.Milli(150), Jt = r.Milli(1e3), Yt = r.Milli(1e4), Z = class {
 	in;
 	source;
 	sync;
@@ -1854,16 +1920,16 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 	constructor(e) {
 		this.in = { enabled: o(e?.enabled ?? !0) }, this.source = e.source, this.sync = e.sync, this.#i.cleanup(this.sync.register(this.out.jitter)), this.#r = this.#i.computed((e) => {
 			let t = e.get(this.source.out.config);
-			return t ? X(t) : void 0;
+			return t ? Y(t) : void 0;
 		}), this.#i.run(this.#o.bind(this)), this.#i.run(this.#s.bind(this)), this.#i.run(this.#c.bind(this)), this.#i.run(this.#l.bind(this)), this.#i.run(this.#u.bind(this));
 	}
 	#o(e) {
 		let t = (t, n) => {
 			if (t === void 0 || n === void 0) return;
 			let r = e.get(n)?.video?.renditions?.[t];
-			return r && Tt(r);
+			return r && It(r);
 		}, n = e.get(this.#t), r = t(n?.track, n?.catalog), i = e.get(this.#n), a = t(i?.track, i?.catalog);
-		e.set(this.#e.jitter, Dt({
+		e.set(this.#e.jitter, Rt({
 			active: r,
 			pending: a
 		}));
@@ -1884,7 +1950,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 			this.#t.set(void 0), this.#a(), this.#e.buffered.set([]);
 			return;
 		}
-		let s = new zt({
+		let s = new Xt({
 			sync: this.sync,
 			broadcast: o,
 			track: i,
@@ -1898,12 +1964,12 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 			catalog: r.out.catalog
 		}), e.cleanup(() => s?.close()), e.interval(() => {
 			s && this.#t.peek() && s.skipBacklog();
-		}, Nt), e.run((e) => {
+		}, Wt), e.run((e) => {
 			if (!s) return;
 			let t = e.get(this.#t);
 			if (t) {
 				let n = e.get(s.timestamp);
-				if (n === void 0 || !Et({
+				if (n === void 0 || !Lt({
 					playhead: n,
 					active: e.get(t.timestamp)
 				})) return;
@@ -1934,7 +2000,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 			return;
 		}
 		let r = e.get(this.#e.frame);
-		r && e.set(this.#e.display, kt({
+		r && e.set(this.#e.display, Bt({
 			width: r.displayWidth,
 			height: r.displayHeight
 		}, t.rotation));
@@ -1947,14 +2013,14 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 			}
 			this.#e.stalled.set(!1), e.timer(() => {
 				this.#e.stalled.set(!0);
-			}, Mt);
+			}, Ut);
 		}
 	}
 	close() {
 		this.#a(), this.#i.close();
 	}
-	static supported = Bt;
-}, zt = class {
+	static supported = Zt;
+}, Xt = class {
 	sync;
 	broadcast;
 	track;
@@ -1970,7 +2036,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 	#n;
 	#r;
 	#i;
-	#a = new b();
+	#a = new x();
 	#o;
 	#s;
 	#c;
@@ -1981,7 +2047,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 	}
 	#d(e) {
 		e.get(this.#a.count), this.#n = void 0, this.#r = void 0, this.#o = void 0, this.#s = void 0, this.#c = void 0, this.sync.settle();
-		let t = _(e, {
+		let t = v(e, {
 			broadcast: this.broadcast,
 			track: this.track,
 			priority: c.PRIORITY.video,
@@ -2036,7 +2102,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 		let s, c;
 		e.spawn(async () => {
 			for (;;) {
-				let e = await v(a);
+				let e = await y(a);
 				if (!e) break;
 				this.#y(e.discontinuity) && (s = void 0);
 				let { frame: t } = e;
@@ -2062,7 +2128,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 	#p(e, t, n) {
 		let i = this.config.container;
 		if (i.kind !== "cmaf") return;
-		let a = g(i.init), o = u.Cmaf.decodeInitSegment(a), s = this.config.description ? d.Hex.toBytes(this.config.description) : o.description, c = new u.Consumer(t, {
+		let a = _(i.init), o = u.Cmaf.decodeInitSegment(a), s = this.config.description ? d.Hex.toBytes(this.config.description) : o.description, c = new u.Consumer(t, {
 			format: new u.Cmaf.Format(o),
 			maxAge: this.sync.out.maxAge
 		});
@@ -2082,7 +2148,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 		let f, p;
 		e.spawn(async () => {
 			for (;;) {
-				let e = await v(c);
+				let e = await y(c);
 				if (!e) break;
 				this.#y(e.discontinuity) && (f = void 0);
 				let { frame: t } = e;
@@ -2110,15 +2176,15 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 		let t = this.sync.now();
 		if (t === void 0 || this.#r !== void 0 || this.#s === void 0 || e < this.#s) return !1;
 		let n = r.Milli.sub(t, e);
-		if (n < Pt) return this.#o = void 0, !1;
+		if (n < Gt) return this.#o = void 0, !1;
 		let i = r.Milli.now();
 		if (!this.#o) return this.#o = {
 			at: i,
 			lag: n
 		}, !1;
-		if (i - this.#o.at < Ft) return !1;
+		if (i - this.#o.at < Kt) return !1;
 		let a = this.#o.lag - n;
-		return this.#o = a > Ft / 2 ? {
+		return this.#o = a > Kt / 2 ? {
 			at: i,
 			lag: n
 		} : void 0, this.#o === void 0;
@@ -2127,14 +2193,14 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 		let t = this.sync.now();
 		if (t === void 0 || this.#r !== void 0 || this.#s === void 0 || e < this.#s) return !1;
 		let n = r.Milli.sub(t, e), i = r.Milli.now();
-		if (n < It || i - this.#l < Rt) return this.#c = void 0, !1;
+		if (n < qt || i - this.#l < Yt) return this.#c = void 0, !1;
 		if (!this.#c) return this.#c = {
 			at: i,
 			lag: n
 		}, !1;
-		if (i - this.#c.at < Lt) return !1;
+		if (i - this.#c.at < Jt) return !1;
 		let a = (this.#c.lag - n) / (i - this.#c.at);
-		return this.#c = void 0, a * 2 * Lt >= n ? !1 : (this.#l = i, !0);
+		return this.#c = void 0, a * 2 * Jt >= n ? !1 : (this.#l = i, !0);
 	}
 	#g(e, t) {
 		this.#s === void 0 && this.#n !== void 0 && e !== this.#n && (this.#s = t), this.#n = e;
@@ -2181,7 +2247,7 @@ var Mt = r.Milli(500), Nt = r.Milli(3e3), Pt = r.Milli(1e3), Ft = r.Milli(1e3), 
 		});
 	}
 };
-async function Bt(e) {
+async function Zt(e) {
 	if (!c.containerSupported(e.container)) {
 		let t = e.container.kind === "unknown" ? e.container.raw.kind : e.container.kind;
 		return console.warn(`video: ignoring rendition with unknown container: ${t}`), !1;
@@ -2189,7 +2255,7 @@ async function Bt(e) {
 	let t;
 	if (e.description) t = d.Hex.toBytes(e.description);
 	else if (e.container.kind === "cmaf") try {
-		t = u.Cmaf.decodeInitSegment(g(e.container.init)).description;
+		t = u.Cmaf.decodeInitSegment(_(e.container.init)).description;
 	} catch (t) {
 		return console.warn(`video: malformed CMAF init segment for codec ${e.codec}`, t), !1;
 	}
@@ -2198,7 +2264,7 @@ async function Bt(e) {
 		description: t,
 		displayAspectWidth: e.displayAspectWidth,
 		displayAspectHeight: e.displayAspectHeight,
-		optimizeForLatency: X(e).decoder.optimizeForLatency
+		optimizeForLatency: Y(e).decoder.optimizeForLatency
 	});
 	if (n) return !0;
 	if (e.codec.startsWith("avc3.")) {
@@ -2208,15 +2274,15 @@ async function Bt(e) {
 			description: t,
 			displayAspectWidth: e.displayAspectWidth,
 			displayAspectHeight: e.displayAspectHeight,
-			optimizeForLatency: X(e).decoder.optimizeForLatency
+			optimizeForLatency: Y(e).decoder.optimizeForLatency
 		})).supported) return e.codec = n, !0;
 	}
 	return !1;
 }
-Object.assign(Bt, { [bt]: Ct });
+Object.assign(Zt, { [jt]: Pt });
 //#endregion
 //#region src/video/render-worker.ts?worklet
-var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), Ht = URL.createObjectURL(Vt), Ut = /* @__PURE__ */ new WeakMap(), Wt = new FinalizationRegistry((e) => e.terminate()), $ = class e {
+var Qt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), $t = URL.createObjectURL(Qt), en = /* @__PURE__ */ new WeakMap(), tn = new FinalizationRegistry((e) => e.terminate()), Q = class e {
 	#e;
 	#t = !1;
 	#n = !1;
@@ -2226,7 +2292,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 	#o;
 	#s;
 	constructor(e) {
-		this.#e = new Worker(Ht, { type: "module" });
+		this.#e = new Worker($t, { type: "module" });
 		let t = e.transferControlToOffscreen();
 		this.#e.onerror = (e) => {
 			console.error("moq-watch: render worker failed", e.message), this.#n = !0, this.#t = !1, this.#r?.frame.close(), this.#r = void 0;
@@ -2237,14 +2303,14 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		}, this.#c({
 			type: "init",
 			canvas: t
-		}, [t]), Wt.register(e, this.#e);
+		}, [t]), tn.register(e, this.#e);
 	}
 	static for(t) {
-		let n = Ut.get(t);
+		let n = en.get(t);
 		if (n) return n;
 		if (!(typeof Worker > "u" || typeof t.transferControlToOffscreen != "function")) try {
 			let n = new e(t);
-			return Ut.set(t, n), n;
+			return en.set(t, n), n;
 		} catch (e) {
 			console.warn("moq-watch: rendering on the main thread", e);
 			return;
@@ -2290,7 +2356,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 	#c(e, t = []) {
 		this.#e.postMessage(e, t);
 	}
-}, Gt = 16, Kt = 60, qt = 10, Jt = 2, Yt = .01, Xt = class {
+}, nn = 16, rn = 60, an = 10, on = 2, sn = .01, $ = class {
 	decoder;
 	in;
 	#e = {
@@ -2312,26 +2378,26 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 			visible: o(e?.visible ?? "20%")
 		}, this.#s.cleanup(this.decoder.sync.registerPresentation(this.#a)), this.#s.run((e) => {
 			let t = e.get(this.#t);
-			t instanceof $ && (t.ondrawn = (e) => this.#c(e), e.cleanup(() => {
+			t instanceof Q && (t.ondrawn = (e) => this.#c(e), e.cleanup(() => {
 				t.ondrawn = void 0;
 			}));
 		}), this.#s.run((e) => {
 			let t = e.get(this.in.canvas);
-			this.#t.set(t ? $.for(t) ?? t.getContext("2d") ?? void 0 : void 0);
+			this.#t.set(t ? Q.for(t) ?? t.getContext("2d") ?? void 0 : void 0);
 		}), this.#s.run(this.#d.bind(this)), this.#s.run(this.#u.bind(this)), this.#s.run(this.#f.bind(this)), this.#s.run(this.#l.bind(this));
 	}
 	#c(e) {
-		if (this.#i.push(e), this.#i.length < Kt) return;
+		if (this.#i.push(e), this.#i.length < rn) return;
 		let t = this.#i.sort((e, t) => e - t)[this.#i.length >> 1];
 		this.#i = [];
-		let n = r.Milli(Math.round(t + Gt)), i = this.#a.peek();
-		(i === void 0 || Math.abs(n - i) >= qt) && this.#a.set(n);
+		let n = r.Milli(Math.round(t + nn)), i = this.#a.peek();
+		(i === void 0 || Math.abs(n - i) >= an) && this.#a.set(n);
 	}
 	#l(e) {
 		let t = e.getAll([this.#t, this.decoder.out.display]);
 		if (!t) return;
 		let [n, r] = t, i = e.get(this.#o);
-		if (n instanceof $) {
+		if (n instanceof Q) {
 			n.resize(r, i);
 			return;
 		}
@@ -2379,11 +2445,11 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		}, o;
 		try {
 			o = new IntersectionObserver(a, {
-				threshold: Yt,
+				threshold: sn,
 				rootMargin: t
 			});
 		} catch {
-			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: Yt });
+			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: sn });
 		}
 		i(), e.event(document, "visibilitychange", i), o.observe(n), e.cleanup(() => o.disconnect()), e.cleanup(() => this.#e.visible.set(!1));
 	}
@@ -2395,7 +2461,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		else if (n !== this.#r) for (this.#n.push({
 			frame: n.clone(),
 			due: performance.now()
-		}); this.#n.length > Jt;) this.#n.shift()?.frame.close();
+		}); this.#n.length > on;) this.#n.shift()?.frame.close();
 		this.#r = n;
 		let a, o = () => {
 			if (a = void 0, !n) {
@@ -2404,7 +2470,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 				}), this.#e.timestamp.set(void 0);
 				return;
 			}
-			if (t instanceof $ && t.busy) for (; this.#n.length > 1;) this.#n.shift()?.frame.close();
+			if (t instanceof Q && t.busy) for (; this.#n.length > 1;) this.#n.shift()?.frame.close();
 			let e = this.#n.shift();
 			if (!e) {
 				this.#m(t, n, i);
@@ -2421,7 +2487,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		this.#n = [];
 	}
 	#m(e, t, n, r) {
-		if (e instanceof $) {
+		if (e instanceof Q) {
 			t ? e.draw(t.clone(), n, r) : e.clear();
 			return;
 		}
@@ -2431,7 +2497,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		}
 		if (e.save(), e.fillStyle = "#000", e.fillRect(0, 0, e.canvas.width, e.canvas.height), !n?.rotation) n?.flip && (e.scale(-1, 1), e.translate(-e.canvas.width, 0)), e.drawImage(t, 0, 0, e.canvas.width, e.canvas.height);
 		else {
-			let r = jt(e.canvas, n);
+			let r = Ht(e.canvas, n);
 			e.setTransform(...r.matrix), e.drawImage(t, 0, 0, r.source.width, r.source.height);
 		}
 		e.restore(), r !== void 0 && this.#c(performance.now() - r);
@@ -2444,7 +2510,7 @@ var Vt = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 };
 //#endregion
 //#region src/video/source.ts
-function Zt(e) {
+function cn(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) if (a.codedWidth && a.codedHeight) {
@@ -2460,7 +2526,7 @@ function Zt(e) {
 		return n.sort((e, t) => t.size - e.size), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.size - t.size), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function Qt(e, t) {
+function ln(e, t) {
 	return (n) => {
 		let r = [], i = [];
 		for (let [a, o] of n) {
@@ -2477,7 +2543,7 @@ function Qt(e, t) {
 		return r.sort((e, t) => t.size - e.size), r.length > 0 ? r.map((e) => e.name) : i.length > 0 ? (i.sort((e, t) => e.size - t.size), [i[0].name]) : n.map(([e]) => e);
 	};
 }
-function $t(e) {
+function un(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) a.bitrate != null && a.bitrate <= e ? n.push({
@@ -2490,7 +2556,7 @@ function $t(e) {
 		return n.sort((e, t) => t.bitrate - e.bitrate), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.bitrate - t.bitrate), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function en(e) {
+function dn(e) {
 	let t = e[0];
 	for (let n of e) {
 		let [, e] = n, [, r] = t, i = (e.codedWidth ?? 0) * (e.codedHeight ?? 0), a = (r.codedWidth ?? 0) * (r.codedHeight ?? 0);
@@ -2502,15 +2568,15 @@ function en(e) {
 	}
 	return t[0];
 }
-function tn(e) {
+function fn(e) {
 	let t = Object.entries(e).filter(([, e]) => !e.stalled);
 	if (t.length > 0) return Object.fromEntries(t);
 	let n = Object.entries(e);
 	if (n.length === 0) return {};
-	let r = $t(0)(n), i = r.length === 1 ? r[0] : Qt(0, 0)(n)[0];
+	let r = un(0)(n), i = r.length === 1 ? r[0] : ln(0, 0)(n)[0];
 	return { [i]: e[i] };
 }
-var nn = class {
+var pn = class {
 	in;
 	#e = {
 		catalog: new a(void 0),
@@ -2551,7 +2617,7 @@ var nn = class {
 		e.spawn(async () => {
 			let i = {};
 			for (let [a, o] of Object.entries(n)) {
-				let n = t[bt], s = n ? n(o) : JSON.stringify(o), c = r.get(a), l = !1;
+				let n = t[jt], s = n ? n(o) : JSON.stringify(o), c = r.get(a), l = !1;
 				if (c?.key === s) l = c.supported;
 				else {
 					let i = !1;
@@ -2579,7 +2645,7 @@ var nn = class {
 			e.set(this.#e.track, n.name), e.set(this.#e.config, r);
 			return;
 		}
-		let r = tn(t);
+		let r = fn(t);
 		if (Object.keys(r).length === 0) return;
 		let i = n;
 		if (!n?.bitrate) {
@@ -2602,7 +2668,7 @@ var nn = class {
 		if (n.length === 0) return;
 		if (n.length === 1) return n[0][0];
 		let r = [];
-		if (t?.pixels != null && r.push(Zt(t.pixels)), (t?.width != null || t?.height != null) && r.push(Qt(t.width, t.height)), t?.bitrate != null && r.push($t(t.bitrate)), r.length === 0) return en(n);
+		if (t?.pixels != null && r.push(cn(t.pixels)), (t?.width != null || t?.height != null) && r.push(ln(t.width, t.height)), t?.bitrate != null && r.push(un(t.bitrate)), r.length === 0) return dn(n);
 		let i = r.map((e) => e(n)), a = i.map((e) => new Set(e));
 		for (let e of i[0]) if (a.every((t) => t.has(e))) return e;
 		console.warn("conflicting rendition filters, no rendition satisfies all criteria");
@@ -2610,7 +2676,7 @@ var nn = class {
 	close() {
 		this.#t.close();
 	}
-}, rn = class {
+}, mn = class {
 	in;
 	broadcast;
 	sync;
@@ -2643,47 +2709,47 @@ var nn = class {
 			buffer: o(e.buffer ?? r.Milli.zero),
 			target: o(e.target),
 			captions: o(e.captions)
-		}), this.broadcast = new U(this.in), this.#r.cleanup(() => this.broadcast.close());
-		let t = new nn({
+		}), this.broadcast = new rt(this.in), this.#r.cleanup(() => this.broadcast.close());
+		let t = new pn({
 			broadcast: this.broadcast,
 			target: this.in.target,
-			supported: Q.supported,
+			supported: Z.supported,
 			probe: this.in.probe
-		}), i = new R({
+		}), i = new V({
 			broadcast: this.broadcast,
-			supported: P.supported
+			supported: L.supported
 		});
 		this.#r.cleanup(() => {
 			t.close(), i.close();
-		}), this.text = new yt({
+		}), this.text = new At({
 			broadcast: this.broadcast,
 			target: this.in.captions
-		}), this.#r.cleanup(() => this.text.close()), this.sync = new ct({
+		}), this.#r.cleanup(() => this.text.close()), this.sync = new yt({
 			delay: this.in.delay,
 			buffer: this.in.buffer,
 			probe: this.in.probe
-		}), this.#r.cleanup(() => this.sync.close()), this.video = new Q({
+		}), this.#r.cleanup(() => this.sync.close()), this.video = new Z({
 			source: t,
 			sync: this.sync,
 			enabled: this.#e
-		}), this.audio = new P({
+		}), this.audio = new L({
 			source: i,
 			sync: this.sync,
 			enabled: this.#t
 		}), this.#r.cleanup(() => {
 			this.video.close(), this.audio.close();
-		}), this.emitter = new L({
+		}), this.emitter = new B({
 			source: this.audio,
 			volume: this.in.volume,
 			muted: this.in.muted,
 			paused: this.in.paused
-		}), this.renderer = new Xt({
+		}), this.renderer = new $({
 			decoder: this.video,
 			canvas: this.in.canvas,
 			visible: this.in.visible
 		}), this.#r.cleanup(() => {
 			this.emitter.close(), this.renderer.close();
-		}), this.textRenderer = new gt({
+		}), this.textRenderer = new Dt({
 			source: this.text,
 			sync: this.sync,
 			container: this.in.container,
@@ -2709,6 +2775,6 @@ var nn = class {
 	}
 };
 //#endregion
-export { L as _, yt as a, ht as c, mt as d, J as f, R as g, qe as h, Q as i, Y as l, U as m, nn as n, vt as o, ct as p, Xt as r, gt as s, rn as t, pt as u, P as v };
+export { B as _, At as a, Et as c, Tt as d, q as f, V as g, nt as h, Z as i, J as l, rt as m, pn as n, kt as o, yt as p, $ as r, Dt as s, mn as t, wt as u, L as v };
 
-//# sourceMappingURL=player-BFX_2H6R.js.map
+//# sourceMappingURL=player-ChiHg_Qx.js.map

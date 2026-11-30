@@ -26,8 +26,8 @@ export declare class AudioRingBuffer {
     truncate(timestamp: Time.Micro): void;
     /**
      * Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or
-     * hold in silence until an earlier one comes due. A hold never deepens the ring past the latency floor, which
-     * the overflow path would skip straight back off.
+     * hold in silence until an earlier one comes due. A hold never deepens the ring past its capacity, which the
+     * overflow path would skip straight back off.
      */
     align(timestamp: Time.Micro, tolerance: Time.Micro): void;
     reset(): void;

@@ -44,16 +44,15 @@ export declare class SharedRingBuffer {
     /**
      * Update the target latency in samples. Main thread only.
      *
-     * A deeper floor parks playback until it refills. Video holds the extra delay on its own, so
-     * audio that kept draining at the old depth would run ahead by the difference. Parking keeps
-     * what is buffered, so a rise costs only its own size in silence, and none if the buffer
-     * already covers the new floor.
+     * Buffered, a deeper floor parks playback until it refills. Live, the depth isn't held to it: the
+     * clock alignment moves the playhead when it strays, and the floor only decides when a stalled ring
+     * starts again and where an overfull one skips back to.
      */
     setLatency(samples: number): void;
     /**
      * Move the playhead to `timestamp` when it is further than `tolerance` from it: skip ahead to a later one, or
-     * hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY, which the reader
-     * would skip straight back off. Main thread only.
+     * hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY and its headroom,
+     * which the reader would skip straight back off. Main thread only.
      */
     align(timestamp: Time.Micro, tolerance: Time.Micro): void;
     /**
