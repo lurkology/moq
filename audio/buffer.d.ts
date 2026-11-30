@@ -32,6 +32,8 @@ export interface AudioBuffer {
      * plays at `rate`, the clock's own speed.
      */
     align(timestamp: Time.Micro, tolerance: Time.Micro, at: number, rate: number): void;
+    /** Where the playhead is now, as near as this side can tell, or undefined while it isn't playing. */
+    playhead(): Time.Micro | undefined;
     /**
      * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
      * applies backpressure: it stays pending while decoding `timestamp` would run more than the latency

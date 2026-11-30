@@ -53,6 +53,7 @@ export interface State {
     timestamp: Time.Micro;
     stalled: boolean;
     anchored: boolean;
+    dry: boolean;
     epoch: number;
 }
 //# sourceMappingURL=render.d.ts.map
