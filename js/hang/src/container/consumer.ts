@@ -31,6 +31,8 @@ interface Group {
 	end?: Time.Micro; // The furthest presentation point so far, i.e. max(timestamp + duration)
 	done?: boolean; // Set when #runGroup finishes reading all frames
 	truncated?: boolean; // The missing tail becomes a gap after the buffered frames are delivered.
+	heard: number; // When the group last received a frame (performance.now())
+	opened?: number; // When the group received its first frame
 }
 
 // Two adjacent groups are treated as timeline-contiguous when the next group's first PTS is within
@@ -39,6 +41,12 @@ interface Group {
 // audio). A real missing group spans ~one group duration (orders of magnitude larger), so 1ms cleanly
 // separates rounding noise from an actual gap.
 const CONTIGUITY_TOLERANCE = Moq.Time.Micro.fromMilli(1 as Time.Milli);
+
+// A head group with nothing left to deliver that has heard nothing in this long, or a missing one, while a later group
+// has been arriving at least as long, is skipped however much age budget is left: a stream that stays quiet once the
+// link is back holds up everything after it. Ample for a relay that sends newer groups first, which keeps the older one
+// coming.
+const STUCK = 500;
 
 /**
  * True when `nextStart` continues the timeline that ends at `end`: it lands at or before `end`,
@@ -148,6 +156,7 @@ export class Consumer {
 					frames: [],
 					empty: true,
 					media: false,
+					heard: performance.now(),
 				};
 
 				// Insert into #groups based on the group sequence number (ascending).
@@ -201,6 +210,8 @@ export class Consumer {
 
 					group.start ??= frame.timestamp;
 					group.frames.push(frame);
+					group.heard = performance.now();
+					group.opened ??= group.heard;
 
 					if (group.latest === undefined || frame.timestamp > group.latest) {
 						group.latest = frame.timestamp;
@@ -301,6 +312,18 @@ export class Consumer {
 		return sequence === this.#deliveredGroup || !this.#gap;
 	}
 
+	// Whether delivery up to `sequence` has gone quiet for STUCK while a later group has been arriving at least as long.
+	#stuck(sequence: number): boolean {
+		const now = performance.now();
+		let later = false;
+		for (const group of this.#groups) {
+			if (group.consumer.sequence <= sequence) {
+				if (now - group.heard <= STUCK) return false;
+			} else if (group.opened !== undefined && now - group.opened > STUCK) later = true;
+		}
+		return later;
+	}
+
 	#checkMaxAge() {
 		if (this.#active === undefined) return;
 
@@ -330,7 +353,8 @@ export class Consumer {
 			if (min === undefined || max === undefined) break;
 
 			const age = max - min;
-			if (age <= threshold) break;
+			const stuck = first.frames.length === 0 && this.#stuck(first.consumer.sequence);
+			if (age <= threshold && !stuck) break;
 
 			this.#groups.shift();
 			this.#active = this.#groups[0]?.consumer.sequence;
@@ -484,7 +508,8 @@ export class Consumer {
 						(maxAge === 0 ||
 							(this.#presentedEnd !== undefined &&
 								head.latest !== undefined &&
-								head.latest - this.#presentedEnd > maxAge));
+								head.latest - this.#presentedEnd > maxAge) ||
+							this.#stuck(this.#active));
 					if (empty || contiguous || skipHole || ended !== undefined) {
 						if ((skipHole || ended !== undefined) && !contiguous && !empty) this.#markPlayhead();
 						if (!contiguous) this.#gap = true;
