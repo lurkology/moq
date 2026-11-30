@@ -68,8 +68,8 @@ function opusFrames(packet: Uint8Array): { frame: number; count: number } | unde
 // Chrome, passes through from the container to the decoded audio.
 const CONTIGUOUS = 2000 as Time.Micro;
 
-// How far the playhead may sit from the clock before it skips or holds to meet it. Every correction is heard, and
-// lip sync is hard to notice inside about this much.
+// How far the playhead may sit from the clock before it skips or holds to meet it. Every such correction is heard;
+// inside it the ring slews instead (see `Slew`), and lip sync is hard to notice inside about this much.
 const ALIGN_TOLERANCE = 30_000 as Time.Micro;
 const ALIGN_EVERY = 250;
 

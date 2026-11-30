@@ -1,5 +1,6 @@
 import { Time } from "@moq/net";
 import { headroomSamples } from "./latency";
+import { plan, resample, Slew } from "./slew";
 
 export class AudioRingBuffer {
 	#buffer: Float32Array[];
@@ -18,6 +19,14 @@ export class AudioRingBuffer {
 	#anchored = false;
 	// Samples of silence to play before reading on, set by `align`.
 	#hold = 0;
+	#slew: Slew;
+	#speed = 1;
+	// How far past the read index, in a fraction of a sample, a slewed read left the playhead.
+	#phase = 0;
+	readonly #slot = (position: number) => {
+		const length = this.#buffer[0].length;
+		return ((position % length) + length) % length;
+	};
 
 	constructor(props: {
 		rate: number;
@@ -33,6 +42,7 @@ export class AudioRingBuffer {
 		if (this.#latencySamples === 0) throw new Error("empty buffer");
 
 		this.rate = props.rate;
+		this.#slew = new Slew(props.rate);
 		this.channels = props.channels;
 		this.#buffered = props.buffered ?? false;
 
@@ -101,12 +111,14 @@ export class AudioRingBuffer {
 		if (samplesToKeep > 0) {
 			// Copy the most recent samples (closest to writeIndex)
 			const copyStart = this.#writeIndex - samplesToKeep;
+			// A slewed read interpolates from the sample before the playhead, so that one comes along if it fits.
+			const lead = samplesToKeep < newCapacity && samplesToKeep < this.capacity ? 1 : 0;
 			for (let channel = 0; channel < this.channels; channel++) {
 				const src = this.#buffer[channel];
 				const dst = newBuffer[channel];
-				for (let i = 0; i < samplesToKeep; i++) {
-					const srcPos = (copyStart + i) % src.length;
-					const dstPos = (copyStart + i) % dst.length;
+				for (let i = -lead; i < samplesToKeep; i++) {
+					const srcPos = (((copyStart + i) % src.length) + src.length) % src.length;
+					const dstPos = (((copyStart + i) % dst.length) + dst.length) % dst.length;
 					dst[dstPos] = src[srcPos];
 				}
 			}
@@ -219,8 +231,13 @@ export class AudioRingBuffer {
 		if (!this.#anchored || this.#stalled) return;
 		const target = Math.round(Time.Second.fromMicro(timestamp) * this.rate);
 		const error = target - (this.#readIndex - this.#hold);
-		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) return;
+		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) {
+			this.#speed = this.#slew.update(error);
+			return;
+		}
 
+		this.#slew.reset();
+		this.#speed = 1;
 		if (error > 0) {
 			this.#hold = 0;
 			this.#readIndex = target;
@@ -234,6 +251,9 @@ export class AudioRingBuffer {
 	// Flush all buffered samples and re-stall, ready to anchor the next utterance.
 	reset(): void {
 		this.#hold = 0;
+		this.#slew.reset();
+		this.#speed = 1;
+		this.#phase = 0;
 		this.#readIndex = 0;
 		this.#writeIndex = 0;
 		this.#stalled = true;
@@ -242,12 +262,28 @@ export class AudioRingBuffer {
 
 	read(output: Float32Array[]): number {
 		if (output.length !== this.channels) throw new Error("wrong number of channels");
+		if (this.#stalled || this.#hold > 0) this.#phase = 0;
 		if (this.#stalled) return 0;
 
 		if (this.#hold > 0) {
 			this.#hold = Math.max(0, this.#hold - output[0].length);
 			for (const channel of output) channel.fill(0);
 			return output[0].length;
+		}
+
+		const frames = output[0].length;
+		if (this.#speed !== 1 || this.#phase !== 0) {
+			const next = plan(this.#phase, this.#speed, frames);
+			if (this.length >= next.consumed + 3) {
+				for (let channel = 0; channel < this.channels; channel++) {
+					resample(this.#buffer[channel], this.#slot, this.#readIndex, this.#phase, next.step, output[channel]);
+				}
+				this.#readIndex += next.consumed;
+				this.#phase = next.phase;
+				return frames;
+			}
+			// Too little left to read around: drop the fraction and play what there is as it is.
+			this.#phase = 0;
 		}
 
 		const samples = Math.min(this.#writeIndex - this.#readIndex, output[0].length);

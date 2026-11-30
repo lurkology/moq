@@ -1,5 +1,6 @@
 import { Time } from "@moq/net";
 import { headroomSamples } from "./latency";
+import { plan, resample, Slew, speedPpm } from "./slew";
 
 // Control array slot indices. The playhead is not here: see `state`.
 const WRITE = 0;
@@ -9,7 +10,9 @@ const STALLED = 2;
 const TIMELINE = 3;
 // Samples of silence the reader plays before reading on, set by `align` to let the clock catch up.
 const HOLD = 4;
-const CONTROL_SLOTS = 5;
+// How far off unity the reader plays, in parts per million, set by `align` (see `Slew`).
+const SPEED = 5;
+const CONTROL_SLOTS = 6;
 
 /**
  * The playhead and its mutation epoch, packed into one 64-bit word: epoch in the high
@@ -140,6 +143,13 @@ export class SharedRingBuffer {
 	#position = 0;
 	#lastRead = 0;
 
+	// Main thread only: what `align` has seen of the playhead's error.
+	#slew: Slew;
+
+	// Worklet only: how far past READ, in a fraction of a sample, a slewed read left the playhead.
+	#phase = 0;
+	readonly #slot = (position: number) => slot(position, this.capacity);
+
 	/**
 	 * Wrap the shared memory described by `init`.
 	 *
@@ -154,6 +164,7 @@ export class SharedRingBuffer {
 		this.rate = init.rate;
 		this.buffered = init.buffered;
 		this.init = init;
+		this.#slew = new Slew(init.rate);
 
 		this.#control = new Int32Array(init.control);
 		this.#state = new BigInt64Array(init.state);
@@ -327,13 +338,16 @@ export class SharedRingBuffer {
 		// admitted before the rebase still holds the old word and its exchange fails, while one
 		// arriving after sees the STALLED that `reset` raised and never starts.
 		const state = Atomics.load(this.#state, 0);
-		if (Atomics.load(this.#control, STALLED) === 1) return 0;
-		// A retreat is in flight, so WRITE still describes samples `truncate` is dropping and a
-		// later exchange could not tell them apart. Render the quantum as silence instead.
-		if (retreating(state)) return 0;
+		if (Atomics.load(this.#control, STALLED) === 1 || retreating(state)) {
+			// A retreat is in flight, so WRITE still describes samples `truncate` is dropping and a
+			// later exchange could not tell them apart. Render the quantum as silence instead.
+			this.#phase = 0;
+			return 0;
+		}
 
 		const hold = Atomics.load(this.#control, HOLD);
 		if (hold > 0) {
+			this.#phase = 0;
 			// Clamped rather than subtracted: `align` may have set a new hold since the load.
 			Atomics.compareExchange(this.#control, HOLD, hold, Math.max(0, hold - output[0].length));
 			for (const channel of output) channel.fill(0);
@@ -350,10 +364,34 @@ export class SharedRingBuffer {
 		const buffered = (write - read) | 0;
 		if (!this.buffered && latency > 0 && buffered > latency + headroomSamples(this.rate)) {
 			const skipTo = (write - latency) | 0;
-			if (((skipTo - read) | 0) > 0) read = skipTo;
+			if (((skipTo - read) | 0) > 0) {
+				read = skipTo;
+				this.#phase = 0;
+			}
 		}
 
 		const available = (write - read) | 0;
+		const frames = output[0].length;
+		const speed = 1 + Atomics.load(this.#control, SPEED) / 1_000_000;
+		if (speed !== 1 || this.#phase !== 0) {
+			const next = plan(this.#phase, speed, frames);
+			if (available >= next.consumed + 3) {
+				for (let channel = 0; channel < this.channels; channel++) {
+					resample(this.#samples[channel], this.#slot, read, this.#phase, next.step, output[channel]);
+				}
+				const published = pack(epochOf(state), (read + next.consumed) | 0);
+				if (Atomics.compareExchange(this.#state, 0, state, published) !== state) {
+					for (const channel of output) channel.fill(0);
+					this.#phase = 0;
+					return 0;
+				}
+				this.#phase = next.phase;
+				return frames;
+			}
+			// Too little left to read around: drop the fraction and play what there is as it is.
+			this.#phase = 0;
+		}
+
 		const count = Math.min(available, output[0].length);
 		if (count <= 0) {
 			// A latency skip still has to be published, and still only if nothing moved.
@@ -419,8 +457,13 @@ export class SharedRingBuffer {
 		const target = (Math.round(Time.Second.fromMicro(timestamp) * this.rate) - this.#anchor) | 0;
 		const read = readOf(Atomics.load(this.#state, 0)) - Atomics.load(this.#control, HOLD);
 		const error = (target - read) | 0;
-		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) return;
+		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) {
+			Atomics.store(this.#control, SPEED, speedPpm(this.#slew.update(error)));
+			return;
+		}
 
+		this.#slew.reset();
+		Atomics.store(this.#control, SPEED, 0);
 		if (error > 0) {
 			Atomics.store(this.#control, HOLD, 0);
 			this.#advance(target);
@@ -466,6 +509,8 @@ export class SharedRingBuffer {
 		this.#anchored = false;
 		Atomics.store(this.#control, STALLED, 1);
 		Atomics.store(this.#control, HOLD, 0);
+		Atomics.store(this.#control, SPEED, 0);
+		this.#slew.reset();
 		const write = Atomics.load(this.#control, WRITE);
 		const state = Atomics.load(this.#state, 0);
 		Atomics.store(this.#state, 0, pack(epochOf(state), write));
@@ -488,6 +533,7 @@ export class SharedRingBuffer {
 		const dst = new SharedRingBuffer(init);
 		dst.#anchored = this.#anchored;
 		dst.#anchor = this.#anchor;
+		dst.#slew = this.#slew;
 
 		const state = Atomics.load(this.#state, 0);
 		const read = readOf(state);
@@ -499,10 +545,12 @@ export class SharedRingBuffer {
 		const copyCount = Math.max(0, Math.min(available, dst.capacity));
 		const copyStart = (write - copyCount) | 0;
 
+		// A slewed read interpolates from the sample before the playhead, so that one comes along if it fits.
+		const lead = copyCount < dst.capacity && copyCount < this.capacity ? 1 : 0;
 		for (let channel = 0; channel < this.channels; channel++) {
 			const src = this.#samples[channel];
 			const out = dst.#samples[channel];
-			for (let i = 0; i < copyCount; i++) {
+			for (let i = -lead; i < copyCount; i++) {
 				const idx = (copyStart + i) | 0;
 				out[slot(idx, dst.capacity)] = src[slot(idx, this.capacity)];
 			}
@@ -514,6 +562,7 @@ export class SharedRingBuffer {
 		Atomics.store(dst.#control, LATENCY, latency);
 		Atomics.store(dst.#control, STALLED, stalled);
 		Atomics.store(dst.#control, HOLD, Atomics.load(this.#control, HOLD));
+		Atomics.store(dst.#control, SPEED, Atomics.load(this.#control, SPEED));
 
 		// Carry the unwrapped playhead over, rebased onto dst's READ. Fold the same `read`
 		// snapshot the copy used so both sides agree on one observation; `copyStart` is at or
