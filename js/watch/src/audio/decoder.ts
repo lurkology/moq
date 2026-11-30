@@ -405,17 +405,37 @@ export class Decoder {
 		if (!root || !context || !effect.get(this.in.enabled) || effect.get(this.sync.out.instant)) return;
 		if (effect.get(this.sync.out.buffered)) return;
 
+		// Where the playhead was at the last alignment.
+		let last: Time.Micro | undefined;
 		const align = () => {
 			const ring = this.#ring;
-			const now = this.sync.now();
-			if (!ring || now === undefined || context.state !== "running") return;
+			if (!ring || context.state !== "running") return;
 			// The lead is wall time, which covers `rate` times as much media while the clock runs fast.
+			const target = () => {
+				const now = this.sync.now();
+				if (now === undefined) return undefined;
+				const ahead = Time.Milli.sub(this.#output.peek() ?? Time.Milli.zero, this.sync.out.presentation.peek());
+				return Time.Micro.fromMilli(Time.Milli.add(now, Time.Milli(ahead * this.sync.out.rate.peek())));
+			};
+			let at = target();
+			if (at === undefined) return;
 			const rate = this.sync.out.rate.peek();
-			const ahead = Time.Milli.sub(this.#output.peek() ?? Time.Milli.zero, this.sync.out.presentation.peek());
-			const target = Time.Micro.fromMilli(Time.Milli.add(now, Time.Milli(ahead * rate)));
 			// A stretch reads up to a frame past what it has played, which a tight tolerance would correct as drift.
 			const tolerance = rate > 1 ? ((ALIGN_TOLERANCE * 2) as Time.Micro) : ALIGN_TOLERANCE;
-			ring.align(target, tolerance, context.currentTime, rate);
+			const playhead = ring.playhead();
+			const moving = playhead !== undefined && last !== undefined && playhead > last;
+			last = playhead;
+			// Unknown, the playhead is left where it is: aligned on a guess, the ring would skip or hold on it.
+			if (playhead === undefined) return;
+			// Audio that fell behind is a stall the clock waits out, rather than one the ring skips, which is heard. Only
+			// once it plays again: through the gap the ring can't skip past what it holds, and an output that stopped
+			// rendering, which the wedge check rebuilds, would otherwise hold the picture back with it.
+			if (moving && at - playhead > tolerance) {
+				this.sync.owe(Time.Milli.fromMicro((at - playhead) as Time.Micro));
+				at = target();
+				if (at === undefined) return;
+			}
+			ring.align(at, tolerance, context.currentTime, this.sync.out.rate.peek());
 		};
 		effect.interval(align, ALIGN_EVERY);
 		// A new rate is taken up at once: at the old one the playhead would drift past the tolerance before the next.

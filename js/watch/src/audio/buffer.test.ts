@@ -133,6 +133,7 @@ describe("PostAudioBuffer", () => {
 						timestamp: (timestamp ?? 0) as Time.Micro,
 						stalled,
 						anchored: timestamp !== undefined,
+						dry: false,
 						epoch,
 					};
 					const handled = new Promise<void>((resolve) =>

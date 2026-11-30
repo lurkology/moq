@@ -275,11 +275,23 @@ export class Sync {
 
 	// Whether a frame late by `late` ms adds to the debt: not while a track starts over, whose first frames are a
 	// keyframe interval old, nor in a hidden tab, whose throttled timers make everything look late.
-	#accrues(late: number, now: number): boolean {
-		if (late < ACCRUE_MIN || now < this.#settled || now - this.#jumpedAt < JUMP_QUIET) return false;
+	#accrues(late: number, now: number, min = ACCRUE_MIN): boolean {
+		if (late < min || now < this.#settled || now - this.#jumpedAt < JUMP_QUIET) return false;
 		if (typeof document !== "undefined" && document.hidden) return false;
 		if (this.in.delay.peek() === "instant" || this.#out.buffered.peek()) return false;
 		return true;
+	}
+
+	/**
+	 * Hold the clock back by the `behind` ms an output has fallen behind it, as a stall's debt, rather than have the
+	 * output skip ahead to meet it. Audio that arrives later than its ring needs it, though not late enough to count
+	 * on arrival, or that the decoder hands over late, leaves the ring's playhead behind.
+	 */
+	owe(behind: number): void {
+		const now = Time.Milli.now();
+		if (!this.#accrues(behind, now, 0)) return;
+		this.#setDebt(this.#debtNow(now) + behind, now);
+		if (this.#debt > JUMP) this.#jump(now);
 	}
 
 	/** Include a decoder's rendition delay in the "auto" playback clock until disposed. */

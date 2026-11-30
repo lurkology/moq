@@ -116,6 +116,9 @@ class Backpressure {
 	}
 }
 
+// The worklet reports its state every few render quanta, about 13ms.
+const STATE_STALE = 50;
+
 /** Convert a sample count to a Time.Micro duration at the given sample rate. */
 function samplesToMicro(samples: number, rate: number): Time.Micro {
 	return Time.Micro.fromSecond((samples / rate) as Time.Second);
@@ -158,6 +161,9 @@ export interface AudioBuffer {
 	 * plays at `rate`, the clock's own speed.
 	 */
 	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number, rate: number): void;
+
+	/** Where the playhead is now, as near as this side can tell, or undefined while it isn't playing. */
+	playhead(): Time.Micro | undefined;
 
 	/**
 	 * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
@@ -287,6 +293,10 @@ class SharedAudioBuffer implements AudioBuffer {
 		this.#ring.align(timestamp, tolerance, rate);
 	}
 
+	playhead(): Time.Micro | undefined {
+		return this.#ring.anchored && !this.#ring.stalled ? this.#ring.timestamp : undefined;
+	}
+
 	reset(): void {
 		this.#ring.reset();
 		this.#backpressure.reset();
@@ -320,6 +330,8 @@ class PostAudioBuffer implements AudioBuffer {
 	// Bumped per reset. A state message posted before the worklet saw the reset reports the old
 	// timeline's playhead, which would open the gate for the new one.
 	#epoch = 0;
+	// The last state the worklet reported on the current timeline, and when it came.
+	#state?: { state: State; at: number };
 
 	#signals = new Effect();
 
@@ -341,6 +353,7 @@ class PostAudioBuffer implements AudioBuffer {
 				this.#timestamp.set(data.timestamp);
 				this.#stalled.set(data.stalled);
 				if (data.epoch === this.#epoch) {
+					this.#state = { state: data, at: performance.now() };
 					this.#backpressure.observe(data.anchored ? data.timestamp : undefined, data.stalled);
 				}
 			}
@@ -377,8 +390,21 @@ class PostAudioBuffer implements AudioBuffer {
 		this.#worklet.port.postMessage(msg);
 	}
 
+	playhead(): Time.Micro | undefined {
+		const last = this.#state;
+		if (!last?.state.anchored || last.state.stalled) return undefined;
+		// A worklet that stopped rendering stops reporting, and one the main thread hasn't heard from in a while,
+		// while it was busy, reports a playhead too old to tell lag by.
+		const elapsed = performance.now() - last.at;
+		if (elapsed > STATE_STALE) return undefined;
+		// A ring that ran dry waits where its audio stopped.
+		if (last.state.dry) return last.state.timestamp;
+		return (last.state.timestamp + elapsed * 1000) as Time.Micro;
+	}
+
 	reset(): void {
 		this.#epoch++;
+		this.#state = undefined;
 		const msg: Reset = { type: "reset", epoch: this.#epoch };
 		this.#worklet.port.postMessage(msg);
 		this.#backpressure.reset();
