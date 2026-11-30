@@ -1,0 +1,43 @@
+{
+  "name": "@moq/hang",
+  "type": "module",
+  "version": "0.5.4-lurkology.1",
+  "description": "WebCodecs-based media format for MoQ",
+  "license": "(MIT OR Apache-2.0)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lurkology/moq.git",
+    "directory": "js/hang"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./catalog": {
+      "types": "./catalog/index.d.ts",
+      "default": "./catalog/index.js"
+    },
+    "./container": {
+      "types": "./container/index.d.ts",
+      "default": "./container/index.js"
+    },
+    "./util": {
+      "types": "./util/index.d.ts",
+      "default": "./util/index.js"
+    }
+  },
+  "dependencies": {
+    "@kixelated/libavjs-webcodecs-polyfill": "^0.5.5",
+    "@libav.js/variant-opus-af": "^6.10.9",
+    "@moq/json": "^0.4.3",
+    "@moq/loc": "^0.2.4",
+    "@moq/net": "^0.4.5",
+    "@moq/signals": "^0.2.6",
+    "@svta/cml-iso-bmff": "^1.0.7",
+    "@svta/cml-utils": "^1.6.2",
+    "@zod/mini": "^4.6.5",
+    "zod": "^4.6.5"
+  }
+}
