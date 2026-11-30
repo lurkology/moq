@@ -106,6 +106,8 @@ function sees(filter: Filter, path: Path.Valid): boolean {
  *
  * @internal
  */
+const ABANDONED = Symbol("abandoned");
+
 export class Subscriber {
 	#session: Session;
 	#localClose = false;
@@ -1057,6 +1059,10 @@ export class Subscriber {
 		// Created on the first object rather than the header: an END_OF_TRACK at object 0
 		// means the group does not exist at all.
 		let producer: netGroup.Producer | undefined;
+		// Settles once every reader the group had has left it: a player that skips a group it can no longer
+		// play in time. The rest of it would still come down the link ahead of newer groups, so the stream
+		// is stopped and the relay sends no more of it.
+		let abandoned: Promise<typeof ABANDONED> | undefined;
 		const open = () => {
 			if (!producer) {
 				// The publisher contradicted its own end, which no later group can repair.
@@ -1067,6 +1073,7 @@ export class Subscriber {
 				}
 				producer = new netGroup.Producer(group.groupId);
 				track.writeGroup(producer);
+				if (producer.used.peek()) abandoned = producer.unused().then(() => ABANDONED);
 			}
 			return producer;
 		};
@@ -1110,8 +1117,15 @@ export class Subscriber {
 				const frame =
 					stream.tryDecode(decode) ??
 					(await (producer
-						? race([stream.decodeMaybe(decode), producer.closed])
+						? race([stream.decodeMaybe(decode), producer.closed, ...(abandoned ? [abandoned] : [])])
 						: stream.decodeMaybe(decode)));
+				if (frame === ABANDONED) {
+					if (producer?.closed.peek() !== undefined) break;
+					const cancel = new StreamError(StreamCode.Cancel, { message: "abandoned" });
+					producer?.close(cancel);
+					stream.stop(cancel);
+					return;
+				}
 				if (!frame || frame instanceof Error) break;
 
 				if (frame.endOfTrack) {
