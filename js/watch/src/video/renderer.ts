@@ -1,7 +1,7 @@
 import type * as Catalog from "@moq/hang/catalog";
 import { Time } from "@moq/net";
 import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Signal } from "@moq/signals";
-import { backing, type Size } from "./backing";
+import type { Size } from "./backing";
 import type { Decoder } from "./decoder";
 import { canvasPresentationTransform } from "./presentation";
 import { RenderHost } from "./render-host";
@@ -93,13 +93,12 @@ export class Renderer {
 			return;
 		}
 		const canvas = ctx.canvas;
-		const size = backing(display, box, 2);
 
 		// Only update if dimensions actually changed (setting canvas.width/height clears the canvas)
 		// TODO I thought the signals library would prevent this, but I'm too lazy to investigate.
-		if (canvas.width !== size.width || canvas.height !== size.height) {
-			canvas.width = size.width;
-			canvas.height = size.height;
+		if (canvas.width !== display.width || canvas.height !== display.height) {
+			canvas.width = display.width;
+			canvas.height = display.height;
 		}
 	}
 

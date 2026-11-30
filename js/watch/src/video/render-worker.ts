@@ -37,7 +37,14 @@ self.onmessage = (event: MessageEvent<Message>) => {
 			ctx = msg.canvas.getContext("2d");
 			break;
 		case "resize":
-			if (display?.width !== msg.display.width || display?.height !== msg.display.height) ladder.reset();
+			// A new picture or player size costs differently to paint, so the ladder starts over.
+			if (
+				display?.width !== msg.display.width ||
+				display?.height !== msg.display.height ||
+				box?.width !== msg.box?.width ||
+				box?.height !== msg.box?.height
+			)
+				ladder.reset();
 			display = msg.display;
 			box = msg.box;
 			fit();
