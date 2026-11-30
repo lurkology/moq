@@ -11,6 +11,9 @@ const COMPOSITE_MS = 16;
 const PRESENTED_SAMPLES = 60;
 const PRESENTED_STEP_MS = 10;
 
+// Frames held for the coming refreshes; the oldest goes once a source outruns the display.
+const QUEUE = 2;
+
 // Fraction of the canvas that must intersect the viewport before it counts as visible.
 const INTERSECTION_THRESHOLD = 0.01;
 
@@ -65,6 +68,12 @@ export class Renderer {
 	readonly out = readonlys(this.#out);
 
 	#ctx = new Signal<CanvasRenderingContext2D | RenderHost | undefined>(undefined);
+	// Frames that came due since the last paint, oldest first, and the decoder frame last queued. A source on the
+	// display's own rate, released by timers in phase with the refresh, lands two frames in one refresh and none in
+	// the next; painting only the newest then drops every third frame for the whole session. One per refresh, oldest
+	// first, keeps it even for at most a refresh more latency, which the presentation latency carries to the audio.
+	#queue: { frame: VideoFrame; due: number }[] = [];
+	#queued?: VideoFrame;
 	// Recent due-to-drawn times, and their median plus a compositor frame once it settles.
 	#drawn: number[] = [];
 	#presentation = new Signal<Time.Milli | undefined>(undefined);
@@ -214,34 +223,56 @@ export class Renderer {
 
 		const frame = effect.get(this.decoder.out.frame);
 		const video = effect.get(this.decoder.source.out.catalog);
-		const due = performance.now();
+
+		if (!frame) {
+			this.#flush();
+		} else if (frame !== this.#queued) {
+			this.#queue.push({ frame: frame.clone(), due: performance.now() });
+			while (this.#queue.length > QUEUE) this.#queue.shift()?.frame.close();
+		}
+		this.#queued = frame;
 
 		// Request a callback to render the frame based on the monitor's refresh rate.
 		// Always render, even when paused (to show last frame).
-		let animate: number | undefined = requestAnimationFrame(() => {
-			this.#render(ctx, frame, video, due);
-
-			if (frame) {
-				this.#out.frame.update((current) => {
-					current?.close();
-					return frame.clone();
-				});
-				this.#out.timestamp.set(Time.Milli.fromMicro(frame.timestamp as Time.Micro));
-			} else {
+		let animate: number | undefined;
+		const present = () => {
+			animate = undefined;
+			if (!frame) {
+				this.#render(ctx, undefined, video);
 				this.#out.frame.update((current) => {
 					current?.close();
 					return undefined;
 				});
 				this.#out.timestamp.set(undefined);
+				return;
 			}
 
-			animate = undefined;
-		});
+			const next = this.#queue.shift();
+			// Nothing new came due: a rerun for the canvas or the catalog (a rotation while paused) paints the current
+			// frame again.
+			if (!next) {
+				this.#render(ctx, frame, video);
+				return;
+			}
+			this.#render(ctx, next.frame, video, next.due);
+			this.#out.frame.update((current) => {
+				current?.close();
+				return next.frame;
+			});
+			this.#out.timestamp.set(Time.Milli.fromMicro(next.frame.timestamp as Time.Micro));
+			if (this.#queue.length > 0) animate = requestAnimationFrame(present);
+		};
+		animate = requestAnimationFrame(present);
 
 		// Clean up any pending animation request.
 		effect.cleanup(() => {
 			if (animate !== undefined) cancelAnimationFrame(animate);
 		});
+	}
+
+	#flush() {
+		for (const queued of this.#queue) queued.frame.close();
+		this.#queue = [];
 	}
 
 	#render(ctx: CanvasRenderingContext2D | RenderHost, frame?: VideoFrame, video?: Catalog.Video, due?: number) {
@@ -281,6 +312,7 @@ export class Renderer {
 
 	// Close the track and all associated resources.
 	close() {
+		this.#flush();
 		this.#out.frame.update((current) => {
 			current?.close();
 			return undefined;
