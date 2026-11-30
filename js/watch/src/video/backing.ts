@@ -29,6 +29,9 @@ const LEVELS: Level[] = [
 // A draw past this misses a 60 Hz frame.
 const BUDGET_MS = 16;
 const SAMPLES = 30;
+// Draws right after a start or a rendition switch run slow while the decoder works off its first group, and judging
+// from them settled players on a level they didn't need.
+const WARMUP_MS = 2000;
 
 /**
  * Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level
@@ -39,6 +42,7 @@ export class Ladder {
 	#samples: number[] = [];
 	#tried: number[] = [];
 	#settled = false;
+	#from = performance.now() + WARMUP_MS;
 
 	get scale(): number {
 		return LEVELS[this.#level].scale;
@@ -50,7 +54,7 @@ export class Ladder {
 
 	/** Records one draw's duration; true when the level changed. */
 	record(ms: number): boolean {
-		if (this.#settled) return false;
+		if (this.#settled || performance.now() < this.#from) return false;
 		this.#samples.push(ms);
 		if (this.#samples.length < SAMPLES) return false;
 
@@ -83,5 +87,6 @@ export class Ladder {
 		this.#samples = [];
 		this.#tried = [];
 		this.#settled = false;
+		this.#from = performance.now() + WARMUP_MS;
 	}
 }

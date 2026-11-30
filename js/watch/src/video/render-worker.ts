@@ -34,7 +34,7 @@ self.onmessage = (event: MessageEvent<Message>) => {
 	const msg = event.data;
 	switch (msg.type) {
 		case "init":
-			ctx = msg.canvas.getContext("2d");
+			ctx = msg.canvas.getContext("2d", { alpha: false });
 			break;
 		case "resize":
 			// A new picture or player size costs differently to paint, so the ladder starts over.
