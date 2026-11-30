@@ -29,7 +29,7 @@ export declare class AudioRingBuffer {
      * hold in silence until an earlier one comes due. A hold never deepens the ring past its capacity, which the
      * overflow path would skip straight back off.
      */
-    align(timestamp: Time.Micro, tolerance: Time.Micro): void;
+    align(timestamp: Time.Micro, tolerance: Time.Micro, rate?: number): void;
     reset(): void;
     read(output: Float32Array[]): number;
 }

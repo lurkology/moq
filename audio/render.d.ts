@@ -34,6 +34,7 @@ export interface Align {
     timestamp: Time.Micro;
     tolerance: Time.Micro;
     at: number;
+    rate: number;
 }
 /** Audio samples sent via postMessage (fallback path only). */
 export interface Data {

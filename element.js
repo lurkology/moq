@@ -1,4 +1,4 @@
-import { h as e, t } from "./player-ChiHg_Qx.js";
+import { m as e, t } from "./player-BhJAKlMl.js";
 import * as n from "@moq/net";
 import { Time as r } from "@moq/net";
 import { Effect as i, Signal as a } from "@moq/signals";

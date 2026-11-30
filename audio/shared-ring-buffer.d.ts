@@ -54,7 +54,7 @@ export declare class SharedRingBuffer {
      * hold in silence until an earlier one comes due. A hold never deepens the ring past LATENCY and its headroom,
      * which the reader would skip straight back off. Main thread only.
      */
-    align(timestamp: Time.Micro, tolerance: Time.Micro): void;
+    align(timestamp: Time.Micro, tolerance: Time.Micro, rate?: number): void;
     /**
      * Drop buffered samples at or after `timestamp`, keeping whatever is already due.
      * Main thread only.

@@ -6,6 +6,11 @@ export declare class Slew {
     update(error: number): number;
     reset(): void;
 }
+/**
+ * Fades the edges of a quantum a live reader filled `count` samples of: in from the start when the one before was
+ * silent, and out at the end when it ran dry partway. Returns whether this one ends in silence.
+ */
+export declare function edges(output: Float32Array[], count: number, rate: number, silent: boolean): boolean;
 /** The speed in parts per million, as the shared ring keeps it. */
 export declare function speedPpm(speed: number): number;
 /**

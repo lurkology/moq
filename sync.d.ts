@@ -17,6 +17,10 @@ import { type Dispose, type Getter, type Inputs, type Readonlys, Signal } from "
  * turn audio off.
  */
 export type Delay = "instant" | "auto" | "adaptive" | Time.Milli;
+/** The fastest playback runs while it plays off latency a stall left behind. */
+export declare const MAX_RATE = 1.25;
+/** The most latency a stall may leave that is played off rather than skipped, in ms. */
+export declare const MAX_DEBT: number;
 export type SyncInput = {
     /** How far playback trails the live edge. See {@link Delay}. */
     delay: Getter<Delay>;
@@ -44,6 +48,10 @@ type SyncOutput = {
     maxAge: Signal<Time.Milli>;
     instant: Signal<boolean>;
     presentation: Signal<Time.Milli>;
+    rate: Signal<number>;
+    debt: Signal<Time.Milli>;
+    jumps: Signal<number>;
+    backlog: Signal<Time.Milli>;
 };
 export declare class Sync {
     #private;
@@ -58,6 +66,8 @@ export declare class Sync {
      * into the delay that absorbs network jitter.
      */
     registerOutput(latency: Getter<Time.Milli | undefined>): Dispose;
+    /** Hold catch-up while what an output has buffered past its playhead runs low, until disposed. */
+    registerCushion(cushion: () => Time.Milli | undefined): Dispose;
     /** Include a renderer's presentation latency in {@link SyncOutput.presentation} until disposed. */
     registerPresentation(latency: Getter<Time.Milli | undefined>): Dispose;
     received(timestamp: Time.Milli, label?: string): void;
