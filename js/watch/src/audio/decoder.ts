@@ -346,8 +346,11 @@ export class Decoder {
 
 		// A rise parks playback until the ring refills to the new floor, which is what keeps audio in
 		// step with video. A catalog's jitter estimate can rise a millisecond at a time.
-		const delay = Time.Milli.sub(effect.get(this.sync.out.delay), effect.get(this.#output) ?? Time.Milli.zero);
-		ring.setLatency(ringSamples(ring.rate, delay));
+		const ahead = Time.Milli.sub(
+			effect.get(this.#output) ?? Time.Milli.zero,
+			effect.get(this.sync.out.presentation),
+		);
+		ring.setLatency(ringSamples(ring.rate, Time.Milli.sub(effect.get(this.sync.out.delay), ahead)));
 	}
 
 	#runOutput(effect: Effect): void {
@@ -381,7 +384,7 @@ export class Decoder {
 			const ring = this.#ring;
 			const now = this.sync.now();
 			if (!ring || now === undefined || context.state !== "running") return;
-			const ahead = this.#output.peek() ?? Time.Milli.zero;
+			const ahead = Time.Milli.sub(this.#output.peek() ?? Time.Milli.zero, this.sync.out.presentation.peek());
 			ring.align(Time.Micro.fromMilli(Time.Milli.add(now, ahead)), ALIGN_TOLERANCE, context.currentTime);
 		}, ALIGN_EVERY);
 	}

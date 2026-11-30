@@ -26,7 +26,10 @@ export class RenderHost {
 	#busy = false;
 	// Set when the worker failed: frames are dropped rather than queued on a worker that won't answer.
 	#failed = false;
-	#pending?: { frame: VideoFrame; video?: Catalog.Video };
+	#pending?: { frame: VideoFrame; video?: Catalog.Video; due?: number };
+	// When the frame being drawn came due, and who hears how long it took to be drawn.
+	#due?: number;
+	#ondrawn?: (ms: number) => void;
 	#display?: Size;
 	#box?: Size;
 
@@ -43,9 +46,11 @@ export class RenderHost {
 		};
 		this.#worker.onmessage = () => {
 			this.#busy = false;
+			if (this.#due !== undefined) this.#ondrawn?.(performance.now() - this.#due);
+			this.#due = undefined;
 			const next = this.#pending;
 			this.#pending = undefined;
-			if (next) this.draw(next.frame, next.video);
+			if (next) this.draw(next.frame, next.video, next.due);
 		};
 		this.#post({ type: "init", canvas: offscreen }, [offscreen]);
 		workers.register(canvas, this.#worker);
@@ -78,18 +83,24 @@ export class RenderHost {
 		this.#post({ type: "resize", display, box });
 	}
 
+	/** Called with how long each frame took from coming due (`performance.now()`, given to {@link draw}) to drawn. */
+	set ondrawn(callback: ((ms: number) => void) | undefined) {
+		this.#ondrawn = callback;
+	}
+
 	/** Takes ownership of `frame`. */
-	draw(frame: VideoFrame, video?: Catalog.Video) {
+	draw(frame: VideoFrame, video?: Catalog.Video, due?: number) {
 		if (this.#failed) {
 			frame.close();
 			return;
 		}
 		if (this.#busy) {
 			this.#pending?.frame.close();
-			this.#pending = { frame, video };
+			this.#pending = { frame, video, due };
 			return;
 		}
 		this.#busy = true;
+		this.#due = due;
 		this.#post({ type: "frame", frame, rotation: video?.rotation, flip: video?.flip }, [frame]);
 	}
 

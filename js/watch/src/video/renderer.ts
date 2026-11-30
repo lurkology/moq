@@ -6,6 +6,11 @@ import type { Decoder } from "./decoder";
 import { canvasPresentationTransform } from "./presentation";
 import { RenderHost } from "./render-host";
 
+// The compositor shows a drawn canvas on its next frame: one at 60 Hz.
+const COMPOSITE_MS = 16;
+const PRESENTED_SAMPLES = 60;
+const PRESENTED_STEP_MS = 10;
+
 // Fraction of the canvas that must intersect the viewport before it counts as visible.
 const INTERSECTION_THRESHOLD = 0.01;
 
@@ -60,6 +65,9 @@ export class Renderer {
 	readonly out = readonlys(this.#out);
 
 	#ctx = new Signal<CanvasRenderingContext2D | RenderHost | undefined>(undefined);
+	// Recent due-to-drawn times, and their median plus a compositor frame once it settles.
+	#drawn: number[] = [];
+	#presentation = new Signal<Time.Milli | undefined>(undefined);
 	// The canvas's laid out size in device pixels.
 	#box = new Signal<Size | undefined>(undefined);
 	#signals = new Effect();
@@ -71,6 +79,16 @@ export class Renderer {
 			visible: getter(props?.visible ?? "20%"),
 		};
 
+		this.#signals.cleanup(this.decoder.sync.registerPresentation(this.#presentation));
+		this.#signals.run((effect) => {
+			const ctx = effect.get(this.#ctx);
+			if (!(ctx instanceof RenderHost)) return;
+			ctx.ondrawn = (ms) => this.#presented(ms);
+			effect.cleanup(() => {
+				ctx.ondrawn = undefined;
+			});
+		});
+
 		this.#signals.run((effect) => {
 			const canvas = effect.get(this.in.canvas);
 			this.#ctx.set(canvas ? (RenderHost.for(canvas) ?? canvas.getContext("2d") ?? undefined) : undefined);
@@ -80,6 +98,17 @@ export class Renderer {
 		this.#signals.run(this.#runBox.bind(this));
 		this.#signals.run(this.#runRender.bind(this));
 		this.#signals.run(this.#runResize.bind(this));
+	}
+
+	#presented(ms: number) {
+		this.#drawn.push(ms);
+		if (this.#drawn.length < PRESENTED_SAMPLES) return;
+		const median = this.#drawn.sort((a, b) => a - b)[this.#drawn.length >> 1];
+		this.#drawn = [];
+		const latency = Time.Milli(Math.round(median + COMPOSITE_MS));
+		const current = this.#presentation.peek();
+		// Every change moves the audio, so small ones are let go.
+		if (current === undefined || Math.abs(latency - current) >= PRESENTED_STEP_MS) this.#presentation.set(latency);
 	}
 
 	#runResize(effect: Effect) {
@@ -185,11 +214,12 @@ export class Renderer {
 
 		const frame = effect.get(this.decoder.out.frame);
 		const video = effect.get(this.decoder.source.out.catalog);
+		const due = performance.now();
 
 		// Request a callback to render the frame based on the monitor's refresh rate.
 		// Always render, even when paused (to show last frame).
 		let animate: number | undefined = requestAnimationFrame(() => {
-			this.#render(ctx, frame, video);
+			this.#render(ctx, frame, video, due);
 
 			if (frame) {
 				this.#out.frame.update((current) => {
@@ -214,9 +244,9 @@ export class Renderer {
 		});
 	}
 
-	#render(ctx: CanvasRenderingContext2D | RenderHost, frame?: VideoFrame, video?: Catalog.Video) {
+	#render(ctx: CanvasRenderingContext2D | RenderHost, frame?: VideoFrame, video?: Catalog.Video, due?: number) {
 		if (ctx instanceof RenderHost) {
-			if (frame) ctx.draw(frame.clone(), video);
+			if (frame) ctx.draw(frame.clone(), video, due);
 			else ctx.clear();
 			return;
 		}
@@ -246,6 +276,7 @@ export class Renderer {
 			ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);
 		}
 		ctx.restore();
+		if (due !== undefined) this.#presented(performance.now() - due);
 	}
 
 	// Close the track and all associated resources.

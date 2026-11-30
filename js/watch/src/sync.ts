@@ -86,6 +86,10 @@ type SyncOutput = {
 	// alone: a numeric or adaptive delay changes often, and resubscribing on each change can be
 	// refused by a relay that hasn't closed the previous subscription yet.
 	instant: Signal<boolean>;
+
+	// How long a video frame takes from coming due to reaching the screen: the wait for an animation frame, the
+	// draw and the compositor's frame. Audio lands that much later to meet it.
+	presentation: Signal<Time.Milli>;
 };
 
 export class Sync {
@@ -99,6 +103,7 @@ export class Sync {
 		buffered: new Signal<boolean>(false),
 		maxAge: new Signal<Time.Milli>(Time.Milli.zero),
 		instant: new Signal<boolean>(false),
+		presentation: new Signal<Time.Milli>(Time.Milli.zero),
 	};
 	readonly out = readonlys(this.#out);
 
@@ -110,6 +115,7 @@ export class Sync {
 	#minRtt: number | undefined;
 	#media = new Signal<{ jitter: Getter<Time.Milli | undefined> }[]>([]);
 	#outputs = new Signal<{ latency: Getter<Time.Milli | undefined> }[]>([]);
+	#presenters = new Signal<{ latency: Getter<Time.Milli | undefined> }[]>([]);
 
 	// "adaptive" only: what arrival has taught, the floor it puts under the delay, and when the
 	// settle window after a restart ends.
@@ -131,6 +137,7 @@ export class Sync {
 		this.#signals.run(this.#runJitter.bind(this));
 		this.#signals.run(this.#runDelay.bind(this));
 		this.#signals.run(this.#runMaxAge.bind(this));
+		this.#signals.run(this.#runPresentation.bind(this));
 	}
 
 	/** Include a decoder's rendition delay in the "auto" playback clock until disposed. */
@@ -149,6 +156,22 @@ export class Sync {
 		const registered = { latency };
 		this.#outputs.update((outputs) => [...outputs, registered]);
 		return () => this.#outputs.update((outputs) => outputs.filter((candidate) => candidate !== registered));
+	}
+
+	/** Include a renderer's presentation latency in {@link SyncOutput.presentation} until disposed. */
+	registerPresentation(latency: Getter<Time.Milli | undefined>): Dispose {
+		const registered = { latency };
+		this.#presenters.update((presenters) => [...presenters, registered]);
+		return () =>
+			this.#presenters.update((presenters) => presenters.filter((candidate) => candidate !== registered));
+	}
+
+	#runPresentation(effect: Effect): void {
+		let latency = Time.Milli.zero;
+		for (const registered of effect.get(this.#presenters)) {
+			latency = Time.Milli.max(latency, effect.get(registered.latency) ?? Time.Milli.zero);
+		}
+		this.#out.presentation.set(latency);
 	}
 
 	// Derive `buffered` / `maxAge` from the resolved delay and the configured lookahead.

@@ -87,6 +87,7 @@ describe("Renderer", () => {
 				frame: new Signal<VideoFrame | undefined>(frame),
 			},
 			source: { out: { catalog } },
+			sync: { registerPresentation: () => () => {} },
 		} as unknown as Decoder;
 		const renderer = new Renderer({ decoder, canvas, visible: "never" });
 
