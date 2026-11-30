@@ -352,7 +352,9 @@ export class Decoder {
 
 	#runOutput(effect: Effect): void {
 		const context = effect.get(this.#out.context);
-		if (!context || !effect.get(this.in.enabled) || effect.get(this.sync.out.instant)) return;
+		// Not gated on `enabled`: muting would move the picture by the whole device latency. A numeric delay is fixed,
+		// so it has nothing to give the device.
+		if (!context || typeof effect.get(this.sync.in.delay) === "number" || effect.get(this.sync.out.instant)) return;
 		if (effect.get(this.sync.out.buffered)) return;
 
 		const read = () => {
