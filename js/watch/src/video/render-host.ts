@@ -74,6 +74,11 @@ export class RenderHost {
 		}
 	}
 
+	/** Whether a draw is still in flight, so a frame handed over now waits for it. */
+	get busy(): boolean {
+		return this.#busy;
+	}
+
 	/** Sizes the canvas for a `display` picture shown in `box`, in device pixels; the worker picks the scale. */
 	resize(display: Size, box?: Size) {
 		const same = (a?: Size, b?: Size) => a?.width === b?.width && a?.height === b?.height;

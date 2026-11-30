@@ -247,6 +247,12 @@ export class Renderer {
 				return;
 			}
 
+			// A painter still busy with the last frame can't take one per refresh: the oldest would wait behind it and
+			// paint stale, a refresh or two apart at random (Firefox draws a software 4K frame in about 30 ms). It
+			// gets the newest instead, as it did before the queue.
+			if (ctx instanceof RenderHost && ctx.busy) {
+				while (this.#queue.length > 1) this.#queue.shift()?.frame.close();
+			}
 			const next = this.#queue.shift();
 			// Nothing new came due: a rerun for the canvas or the catalog (a rotation while paused) paints the current
 			// frame again.
