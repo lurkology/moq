@@ -56,6 +56,9 @@ const CATCH_PROGRESS = CATCH_MAX;
 const CATCH_QUIET = 1000;
 // The rest of a backlog that was skipped arrives late too, and is let go rather than owed.
 const JUMP_QUIET = 2000;
+// Debt past JUMP is skipped only once this much received media lies ahead of where the skip lands: a publisher that
+// fell behind delivers its backlog a little faster than real time, which catch-up plays through rather than skips.
+const JUMP_AHEAD = 1000;
 const RATE_EVERY = 250;
 // Running fast takes from what audio has buffered past its playhead; under this much it plays at speed instead, and
 // the debt waits for the audio that hasn't arrived.
@@ -208,13 +211,11 @@ export class Sync {
 		effect.interval(() => {
 			const now = Time.Milli.now();
 			const debt = this.#debtNow(now);
+			if (debt > JUMP && this.#jump(now, JUMP_AHEAD)) return;
 			const checkpoint = this.#checkpoint;
 			if (checkpoint && now - checkpoint.at > CATCH_PROGRESS) {
-				// The link never let it shrink: running fast only ran the buffer dry.
-				if (debt > checkpoint.debt / 2) {
-					this.#jump(now);
-					return;
-				}
+				// It isn't coming down while media to skip to piles up: playing fast isn't keeping up with arrival.
+				if (debt > checkpoint.debt / 2 && this.#jump(now, JUMP_AHEAD)) return;
 				this.#checkpoint = { at: now, debt };
 			}
 			this.#setDebt(debt, now);
@@ -256,10 +257,20 @@ export class Sync {
 		return Math.max(0, output - this.#out.presentation.peek());
 	}
 
-	#jump(now: number): void {
+	// Skips as far as the received media reaches. How far the newest frame trails the fastest arrival is latency no skip
+	// takes back, since nothing newer has arrived: a publisher that fell behind makes it up itself, and catch-up plays
+	// along. Returns whether the playhead moved at least `ahead`.
+	#jump(now: number, ahead = ACCRUE_MIN): boolean {
+		const debt = this.#debtNow(now);
+		const reference = this.#out.reference.peek();
+		const newest = this.#out.timestamp.peek();
+		const floor = reference === undefined || newest === undefined ? 0 : Math.max(0, now - reference - newest);
+		if (debt - floor < ahead) return false;
 		this.#jumpedAt = now;
-		this.#setDebt(0, now);
+		this.#checkpoint = undefined;
+		this.#setDebt(floor, now);
 		this.#out.jumps.update((jumps) => jumps + 1);
+		return true;
 	}
 
 	// Whether a frame late by `late` ms adds to the debt: not while a track starts over, whose first frames are a
@@ -452,12 +463,10 @@ export class Sync {
 		// Audio plays an output latency ahead of the clock (see `registerOutput`), so it is late that much sooner.
 		const lead = label === "audio" ? this.#lead() : 0;
 		if (sleep < lead && this.#accrues(lead - sleep, now)) {
-			if (debt + lead - sleep > JUMP) this.#jump(now);
-			else {
-				this.#adaptive?.stalled(Time.Milli.sub(ref, currentRef), now);
-				this.#setDebt(debt + lead - sleep, now);
-				sleep = Time.Milli(lead);
-			}
+			this.#adaptive?.stalled(Time.Milli.sub(ref, currentRef), now);
+			this.#setDebt(debt + lead - sleep, now);
+			sleep = Time.Milli(lead);
+			if (this.#debt > JUMP) this.#jump(now);
 		}
 		if (sleep < 0) {
 			const entry = this.#late.get(label);
