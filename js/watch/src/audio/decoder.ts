@@ -22,10 +22,10 @@ import { type DecoderConfig, decoderConfig, type PlaybackIdentity, playbackIdent
 import { Handover } from "./handover";
 import { ringSamples } from "./latency";
 import { Order } from "./order";
-import { STRETCH_ABOVE } from "./stretch";
 // Compiled and inlined as a blob URL via vite-plugin-worklet.
 import RenderWorklet from "./render-worklet.ts?worklet";
 import type { Source } from "./source";
+import { STRETCH_ABOVE } from "./stretch";
 import { type DecodedSpan, Terminal } from "./terminal";
 import { Warmup } from "./warmup";
 
@@ -423,7 +423,9 @@ export class Decoder {
 		const step = (ring: AudioBuffer) => {
 			// The clock keeps to what the ring actually played off, which may be less than it asked for.
 			const now = ring.gained();
-			this.sync.pay(now === undefined || gained === undefined ? undefined : (1000 * ((now - gained) | 0)) / ring.rate);
+			this.sync.pay(
+				now === undefined || gained === undefined ? undefined : (1000 * ((now - gained) | 0)) / ring.rate,
+			);
 			gained = now;
 
 			// The lead is wall time, which covers `rate` times as much media while the clock runs fast.
@@ -437,7 +439,8 @@ export class Decoder {
 			if (at === undefined) return;
 			const rate = this.sync.out.rate.peek();
 			// A stretch reads up to a frame past what it has played, which a tight tolerance would correct as drift.
-			const tolerance = Math.abs(rate - 1) > STRETCH_ABOVE ? ((ALIGN_TOLERANCE * 2) as Time.Micro) : ALIGN_TOLERANCE;
+			const tolerance =
+				Math.abs(rate - 1) > STRETCH_ABOVE ? ((ALIGN_TOLERANCE * 2) as Time.Micro) : ALIGN_TOLERANCE;
 			// Unknown, the playhead is left where it is: aligned on a guess, the ring would skip or hold on it. Where it
 			// was last known stays, or the first alignment after would take it for one that isn't moving and skip.
 			const playhead = ring.playhead();

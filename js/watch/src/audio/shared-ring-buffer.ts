@@ -411,12 +411,18 @@ export class SharedRingBuffer {
 		const frames = output[0].length;
 		const speed = 1 + Atomics.load(this.#control, SPEED) / 1_000_000;
 
-		const stretch = (this.#stretch ??= new Stretch(this.channels, this.rate));
+		this.#stretch ??= new Stretch(this.channels, this.rate);
+		const stretch = this.#stretch;
 		if (this.#stretched !== read) stretch.reset();
 		if (stretch.engaged || Math.abs(speed - 1) > STRETCH_ABOVE) {
 			const samples = this.#samples;
 			const at = this.#slot;
-			const consumed = stretch.process(output, speed, (channel, i) => samples[channel][at((read + i) | 0)], available);
+			const consumed = stretch.process(
+				output,
+				speed,
+				(channel, i) => samples[channel][at((read + i) | 0)],
+				available,
+			);
 			if (consumed !== undefined) {
 				this.#phase = 0;
 				const published = pack(epochOf(state), (read + consumed) | 0);

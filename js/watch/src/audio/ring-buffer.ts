@@ -303,13 +303,19 @@ export class AudioRingBuffer {
 		}
 
 		const frames = output[0].length;
-		const stretch = (this.#stretch ??= new Stretch(this.channels, this.rate));
+		this.#stretch ??= new Stretch(this.channels, this.rate);
+		const stretch = this.#stretch;
 		if (this.#stretched !== this.#readIndex) stretch.reset();
 		if (stretch.engaged || Math.abs(this.#speed - 1) > STRETCH_ABOVE) {
 			const buffer = this.#buffer;
 			const at = this.#slot;
 			const read = this.#readIndex;
-			const consumed = stretch.process(output, this.#speed, (channel, i) => buffer[channel][at(read + i)], this.length);
+			const consumed = stretch.process(
+				output,
+				this.#speed,
+				(channel, i) => buffer[channel][at(read + i)],
+				this.length,
+			);
 			if (consumed !== undefined) {
 				this.#phase = 0;
 				this.#gain(consumed, frames);
