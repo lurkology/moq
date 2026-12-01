@@ -8,6 +8,7 @@ export declare class JitterBuffer {
     takeLift(): number;
     rebase(by: number): void;
     stalled(late: number, now: number): void;
+    short(by: number, now: number): void;
     add(late: number, now: number): number;
 }
 //# sourceMappingURL=jitter.d.ts.map

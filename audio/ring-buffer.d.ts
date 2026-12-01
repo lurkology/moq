@@ -31,6 +31,8 @@ export declare class AudioRingBuffer {
      */
     align(timestamp: Time.Micro, tolerance: Time.Micro, rate?: number): void;
     reset(): void;
+    /** Samples played off the clock's debt so far, past what the slew read. */
+    get gained(): number;
     read(output: Float32Array[]): number;
 }
 //# sourceMappingURL=ring-buffer.d.ts.map

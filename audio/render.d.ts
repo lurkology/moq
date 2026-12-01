@@ -54,6 +54,7 @@ export interface State {
     stalled: boolean;
     anchored: boolean;
     dry: boolean;
+    gained: number;
     epoch: number;
 }
 //# sourceMappingURL=render.d.ts.map

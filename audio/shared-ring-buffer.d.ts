@@ -36,10 +36,8 @@ export declare class SharedRingBuffer {
      * Main thread only. Handles out-of-order writes, gap filling, and overflow.
      */
     insert(timestamp: Time.Micro, data: Float32Array[]): void;
-    /**
-     * Read audio samples into the output buffers.
-     * AudioWorklet only. Returns the number of samples read.
-     */
+    /** Samples played off the clock's debt so far, past what the slew read, wrapping at 2^32. Main thread only. */
+    get gained(): number;
     read(output: Float32Array[]): number;
     /**
      * Update the target latency in samples. Main thread only.

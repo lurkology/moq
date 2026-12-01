@@ -59,6 +59,12 @@ export declare class Sync {
     readonly out: Readonlys<SyncOutput>;
     constructor(props?: Inputs<SyncInput>);
     /**
+     * Report how many ms audio actually played off the debt since the last report, or undefined to start counting
+     * over. Audio played fast or slow only stretches where the sound hides it, so it manages less than it is asked;
+     * the clock keeps to what it did, which keeps the picture with it.
+     */
+    pay(paid: number | undefined): void;
+    /**
      * Hold the clock back by the `behind` ms an output has fallen behind it, as a stall's debt, rather than have the
      * output skip ahead to meet it. Audio that arrives later than its ring needs it, though not late enough to count
      * on arrival, or that the decoder hands over late, leaves the ring's playhead behind.

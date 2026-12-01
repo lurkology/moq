@@ -35,6 +35,12 @@ export interface AudioBuffer {
     /** Where the playhead is now, as near as this side can tell, or undefined while it isn't playing. */
     playhead(): Time.Micro | undefined;
     /**
+     * Samples the reader has played off the clock's debt so far, wrapping at 2^32: how much further than real time
+     * its stretch has read, which falls short of the speed asked where the audio won't hide a skip. Undefined until
+     * it has said.
+     */
+    gained(): number | undefined;
+    /**
      * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
      * applies backpressure: it stays pending while decoding `timestamp` would run more than the latency
      * floor ahead of the playhead, so the caller holds the (encoded) frame instead of decoding it too
