@@ -83,23 +83,20 @@ const CONTIGUOUS = 2000 as Time.Micro;
 
 const performance = globalThis.performance;
 
-// How far past two device periods the Windows hint asks, in seconds: enough to round up to a third (see `latencyHint`).
+// How far past two device periods the hint asks, in seconds: enough to round up to a third, and the least it asks
+// for (see `latencyHint`).
 const PERIOD_MARGIN = 0.0005;
+const MIN_BUFFER = 0.03;
 
 // An output timestamp further than this from now, in ms, either way, isn't one to map the speaker by (see `#speaker`).
 const OUTPUT_STALE = 1000;
 // Firefox's output timestamps are the output latency early (see `#speaker`).
 const FIREFOX = typeof navigator !== "undefined" && /Firefox\//.test(navigator.userAgent);
 
-const WINDOWS =
-	typeof navigator !== "undefined" &&
-	((navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform === "Windows" ||
-		/Windows/.test(navigator.userAgent));
-
-// Some Windows outputs break up at two device periods or fewer ("interactive" gets one), though Chrome counts no
-// underrun, and play cleanly from three. A period isn't the same length on every device, so the hint is just over two
-// of this one's, which Chrome rounds up to three: an "interactive" context's base latency is one. Elsewhere
-// "interactive" plays cleanly, and a deep buffer adds far more latency than it asks for (PipeWire).
+// Some outputs (Windows ones among them) break up at two device periods or fewer ("interactive" gets one), though the
+// browser counts no underrun, and play cleanly from three. A period isn't the same length on every device, so the hint
+// is just over two of this one's, which Chrome rounds up to three (an "interactive" context's base latency is one),
+// and never under 30 ms, three of the usual 10.
 // `?buffer=` on the page (a hint's name, or milliseconds) overrides it, to try others on a listener's own output.
 let period: number | undefined;
 function latencyHint(sampleRate: number): AudioContextLatencyCategory | number {
@@ -107,14 +104,12 @@ function latencyHint(sampleRate: number): AudioContextLatencyCategory | number {
 	if (asked === "interactive" || asked === "balanced" || asked === "playback") return asked;
 	const ms = Number(asked);
 	if (asked && Number.isFinite(ms) && ms > 0) return ms / 1000;
-	if (!WINDOWS) return "interactive";
 	if (period === undefined) {
 		const probe = new AudioContext({ latencyHint: "interactive", sampleRate });
-		period = probe.baseLatency;
+		period = probe.baseLatency || 0;
 		void probe.close();
 	}
-	// Never under three of the usual 10 ms, should a browser report less than a device period.
-	return Math.max(period * 2, 0.02) + PERIOD_MARGIN;
+	return Math.max(period * 2 + PERIOD_MARGIN, MIN_BUFFER);
 }
 
 // How far the playhead may sit from the clock before it skips or holds to meet it. Every such correction is heard;
