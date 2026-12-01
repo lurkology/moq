@@ -72,6 +72,10 @@ const JUMP_QUIET = 2000;
 // fell behind delivers its backlog a little faster than real time, which catch-up plays through rather than skips.
 const JUMP_AHEAD = 1000;
 const RATE_EVERY = 250;
+// How far the output's position may sit from the goal and still be the clock (see `now`), and how long a frame sleeps
+// before it looks at the clock again.
+const MASTER_RANGE = 1000;
+const MASTER_RECHECK = 100;
 // Running fast takes from what audio has buffered past its playhead; under this much it plays at speed instead, and
 // the debt waits for the audio that hasn't arrived.
 const CUSHION = 120;
@@ -194,6 +198,7 @@ export class Sync {
 	#outputs = new Signal<{ latency: Getter<Time.Milli | undefined> }[]>([]);
 	#presenters = new Signal<{ latency: Getter<Time.Milli | undefined> }[]>([]);
 	#cushions: (() => Time.Milli | undefined)[] = [];
+	#master: (() => Time.Milli | undefined) | undefined;
 
 	// "adaptive" only: what arrival has taught, the floor it puts under the delay, and when the
 	// settle window after a restart ends.
@@ -609,13 +614,41 @@ export class Sync {
 		this.#setDebt(0, Time.Milli.now());
 	}
 
-	// The PTS that should be rendering right now, derived from the reference + buffer.
-	// Returns undefined if no frames have been received yet.
+	/**
+	 * The PTS that should be rendering right now: where the audio output is, as it reports, while one plays (see
+	 * {@link registerMaster}), and otherwise {@link goal}. Returns undefined if no frames have been received yet.
+	 */
 	now(): Time.Milli | undefined {
+		const goal = this.goal();
+		if (goal === undefined) return undefined;
+		const master = this.#master?.();
+		// Far from the goal, the output is starting, wedged or on another timeline: the goal is the better guess.
+		if (master === undefined || Math.abs(master - goal) > MASTER_RANGE) return goal;
+		return master;
+	}
+
+	/**
+	 * The PTS playback aims to be rendering right now, from the reference, the delay and the debt: where the delay puts
+	 * it, which the audio output is steered toward. Returns undefined if no frames have been received yet.
+	 */
+	goal(): Time.Milli | undefined {
 		const reference = this.#out.reference.peek();
 		if (reference === undefined) return undefined;
 		const now = Time.Milli.now();
 		return Time.Milli(now - reference - this.#out.delay.peek() - this.#debtNow(now));
+	}
+
+	/**
+	 * Make `position` the clock everything else presents by, until disposed: the PTS an output is playing right now, as
+	 * its device reports, or undefined while it isn't. Audio is the master, as in libwebrtc: a picture or caption keeps
+	 * to what is heard rather than to a target the audio only steers toward, so the output never has to be corrected
+	 * in a way that's heard to hold lip sync.
+	 */
+	registerMaster(position: () => Time.Milli | undefined): Dispose {
+		this.#master = position;
+		return () => {
+			if (this.#master === position) this.#master = undefined;
+		};
 	}
 
 	// Sleep until it's time to render this frame.
@@ -635,21 +668,19 @@ export class Sync {
 
 			// Sleep until it's time to decode the next frame.
 			// NOTE: This function runs in parallel for each frame.
-			const now = Time.Milli.now();
-			const ref = Time.Milli.sub(now, timestamp);
-
-			const currentRef = this.#out.reference.peek();
-			if (currentRef === undefined) return;
+			const now = this.now();
+			if (now === undefined) return;
 
 			// The clock runs at `rate`, so media time comes due that much sooner.
-			const ahead = Time.Milli.sub(currentRef, ref) + this.#out.delay.peek() + this.#debtNow(now);
-			const sleep = ahead / this.#rate;
+			const sleep = Time.Milli.sub(timestamp, now) / this.#rate;
 			if (sleep <= 0) return;
 
 			// Skip setTimeout for small sleeps; the timer resolution (~4ms) would overshoot.
 			if (sleep < 5) return;
 
-			if (await this.#sleep(sleep)) return;
+			// The output's clock drifts from the wall's, so a long sleep wakes to look again.
+			const slept = await this.#sleep(Math.min(sleep, MASTER_RECHECK));
+			if (slept && sleep <= MASTER_RECHECK) return;
 		}
 	}
 

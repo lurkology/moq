@@ -17,7 +17,7 @@ import { base64ToBytes } from "../base64";
 import { nextMedia, Retry, subscribeMedia } from "../media";
 
 import type { Sync } from "../sync";
-import { type AudioBuffer, createAudioBuffer } from "./buffer";
+import { type AudioBuffer, createAudioBuffer, type Playhead } from "./buffer";
 import { type DecoderConfig, decoderConfig, type PlaybackIdentity, playbackIdentity } from "./config";
 import { Handover } from "./handover";
 import { ringSamples } from "./latency";
@@ -80,6 +80,11 @@ function opusFrames(packet: Uint8Array): { frame: number; count: number } | unde
 // written where it says, every frame left a gap or cut into its neighbor, which Firefox, unlike
 // Chrome, passes through from the container to the decoded audio.
 const CONTIGUOUS = 2000 as Time.Micro;
+
+const performance = globalThis.performance;
+
+// The most a device callback lets an output timestamp trail now, in ms (see `#heard`).
+const OUTPUT_SINCE = 30;
 
 const WINDOWS =
 	typeof navigator !== "undefined" &&
@@ -451,17 +456,10 @@ export class Decoder {
 			const moving = last !== undefined && head.timestamp > last;
 			last = head.timestamp;
 
-			// When the playhead's sample reaches the speaker, on the performance clock. The output timestamp ties the
-			// context's clock to it as the device reports, rather than adding a latency to a playhead that moves a
-			// device buffer at a time: on a deep one that error alone would be past the tolerance.
-			const output = context.getOutputTimestamp?.();
-			const heard =
-				output?.performanceTime && output.contextTime !== undefined
-					? output.performanceTime + (head.at - output.contextTime) * 1000
-					: performance.now() + (head.at - context.currentTime) * 1000 + (this.#output.peek() ?? 0);
+			const heard = this.#heard(context, head);
 			// The clock runs at `rate`, so the wall time until then covers that much more media.
 			const target = () => {
-				const now = this.sync.now();
+				const now = this.sync.goal();
 				if (now === undefined) return undefined;
 				const ahead = heard - performance.now() - this.sync.out.presentation.peek();
 				return Time.Micro.fromMilli(Time.Milli.add(now, Time.Milli(ahead * this.sync.out.rate.peek())));
@@ -483,8 +481,40 @@ export class Decoder {
 			ring.align(at, tolerance, head.at, this.sync.out.rate.peek());
 		};
 		effect.interval(align, ALIGN_EVERY);
+		// What is heard is the clock the picture keeps to; the goal above is only where the audio is steered.
+		effect.cleanup(
+			this.sync.registerMaster(() => {
+				const ring = this.#ring;
+				if (!ring || context.state !== "running") return undefined;
+				const heard = ring.rendered(this.#speaker(context));
+				if (heard === undefined) return undefined;
+				// A frame takes the presentation latency to reach the screen, while what's heard moves on.
+				const ahead = this.sync.out.presentation.peek() * this.sync.out.rate.peek();
+				return Time.Milli(Time.Milli.fromMicro(heard) + ahead);
+			}),
+		);
 		// A new rate is taken up at once: at the old one the playhead would drift past the tolerance before the next.
 		effect.cleanup(this.sync.out.rate.changed(align));
+	}
+
+	/**
+	 * The context time of the sample at the speaker right now. `getOutputTimestamp` says which it was at
+	 * `performanceTime`, which trails now by a device callback at most; Firefox's trails by the whole output latency
+	 * instead (WebAudio/web-audio-api#2461), though its `contextTime` is right, so that is taken for now.
+	 */
+	#speaker(context: AudioContext): number {
+		const latency = this.#output.peek() ?? 0;
+		const output = context.getOutputTimestamp?.();
+		if (output?.performanceTime && output.contextTime !== undefined) {
+			const since = performance.now() - output.performanceTime;
+			return output.contextTime + (since > Math.max(OUTPUT_SINCE, latency / 2) ? 0 : since / 1000);
+		}
+		return context.currentTime - latency / 1000;
+	}
+
+	/** When the playhead's sample reaches the speaker, on the performance clock. */
+	#heard(context: AudioContext, head: Playhead): number {
+		return performance.now() + (head.at - this.#speaker(context)) * 1000;
 	}
 
 	#runDecoder(effect: Effect): void {

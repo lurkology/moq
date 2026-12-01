@@ -134,6 +134,7 @@ describe("PostAudioBuffer", () => {
 						stalled,
 						anchored: timestamp !== undefined,
 						at: 0,
+						rendered: [],
 						gained: 0,
 						epoch,
 					};

@@ -1,5 +1,6 @@
 import type { Time } from "@moq/net";
 import type { Message, State } from "./render";
+import { RenderedWriter } from "./rendered";
 import { AudioRingBuffer } from "./ring-buffer";
 import { SharedRingBuffer } from "./shared-ring-buffer";
 
@@ -9,6 +10,9 @@ class Render extends AudioWorkletProcessor {
 	#underflow = 0;
 	#stateCounter = 0;
 	#epoch = 0;
+	// What each quantum rendered: shared, or sent with the next state.
+	#rendered?: RenderedWriter;
+	#log: number[] = [];
 
 	constructor() {
 		super();
@@ -19,6 +23,7 @@ class Render extends AudioWorkletProcessor {
 				console.log("[audio-worklet] init-shared: using SharedArrayBuffer path");
 				const previous = this.#backend instanceof SharedRingBuffer ? this.#backend : undefined;
 				this.#backend = new SharedRingBuffer(msg, previous);
+				this.#rendered = new RenderedWriter(msg.rendered);
 				this.#underflow = 0;
 			} else if (msg.type === "init-post") {
 				console.log("[audio-worklet] init-post: using postMessage path");
@@ -50,6 +55,12 @@ class Render extends AudioWorkletProcessor {
 	process(_inputs: Float32Array[][], outputs: Float32Array[][], _parameters: Record<string, Float32Array>) {
 		const output = outputs[0];
 		const backend = this.#backend;
+		if (backend instanceof SharedRingBuffer) {
+			const cursor = backend.cursor;
+			this.#rendered?.record(currentTime, cursor.read, cursor.timeline);
+		} else if (backend?.anchored) {
+			this.#log.push(currentTime, backend.timestamp);
+		}
 		const samplesRead = backend?.read(output) ?? 0;
 
 		if (samplesRead < output[0].length) {
@@ -72,10 +83,12 @@ class Render extends AudioWorkletProcessor {
 					stalled: backend.stalled,
 					anchored: backend.anchored,
 					at: currentTime + output[0].length / sampleRate,
+					rendered: this.#log,
 					gained: Math.round(backend.gained),
 					epoch: this.#epoch,
 				};
 				this.port.postMessage(state);
+				this.#log = [];
 			}
 		}
 

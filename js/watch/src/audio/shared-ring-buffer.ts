@@ -673,6 +673,26 @@ export class SharedRingBuffer {
 		return Time.Micro.fromSecond(((this.#anchor + this.#unwrapRead()) / this.rate) as Time.Second);
 	}
 
+	/** Where the reader is and the timeline it's on, to record what it renders. AudioWorklet only. */
+	get cursor(): { read: number; timeline: number } {
+		return { read: readOf(Atomics.load(this.#state, 0)), timeline: Atomics.load(this.#control, TIMELINE) };
+	}
+
+	/** The timeline the ring is on, which a re-anchor moves to the next. */
+	get timeline(): number {
+		return Atomics.load(this.#control, TIMELINE);
+	}
+
+	/**
+	 * The media timestamp of a read position the reader reported, on the current timeline, between two samples if it
+	 * lies there. Main thread only.
+	 */
+	timestampOf(read: number): Time.Micro {
+		const whole = Math.floor(read);
+		const offset = ((whole - readOf(Atomics.load(this.#state, 0))) | 0) + (read - whole);
+		return Time.Micro.fromSecond(((this.#anchor + this.#unwrapRead() + offset) / this.rate) as Time.Second);
+	}
+
 	/** Whether an insert has anchored the ring since it was created or reset. Main thread only. */
 	get anchored(): boolean {
 		return this.#anchored;

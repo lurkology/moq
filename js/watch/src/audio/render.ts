@@ -1,4 +1,5 @@
 import type { Time } from "@moq/net";
+import type { RenderedInit } from "./rendered";
 import type { SharedRingBufferInit } from "./shared-ring-buffer";
 
 /** Everything the main thread sends the render worklet over its port. */
@@ -8,6 +9,8 @@ export type ToMain = State;
 /** Init message when SharedArrayBuffer is available. */
 export interface InitShared extends SharedRingBufferInit {
 	type: "init-shared";
+	// Where the worklet records what it rendered, kept across resizes.
+	rendered: RenderedInit;
 }
 
 /** Init message for the postMessage fallback path. */
@@ -70,6 +73,8 @@ export interface State {
 	anchored: boolean;
 	// The context time the sample at `timestamp` renders at.
 	at: number;
+	// What was rendered since the last state: a context time and the media timestamp then, for each quantum.
+	rendered: number[];
 	// Samples played off the clock's debt so far (see `AudioBuffer.gained`).
 	gained: number;
 	// The epoch of the last reset the worklet applied.

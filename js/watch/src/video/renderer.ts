@@ -6,6 +6,8 @@ import type { Decoder } from "./decoder";
 import { canvasPresentationTransform } from "./presentation";
 import { RenderHost } from "./render-host";
 
+const performance = globalThis.performance;
+
 // The compositor shows a drawn canvas on its next frame: one at 60 Hz.
 const COMPOSITE_MS = 16;
 const PRESENTED_SAMPLES = 60;

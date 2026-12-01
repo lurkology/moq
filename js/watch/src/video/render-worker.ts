@@ -2,6 +2,8 @@ import { backing, Ladder, type Size } from "./backing";
 import { canvasPresentationTransform } from "./presentation";
 import type { Message } from "./render-host";
 
+const performance = globalThis.performance;
+
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 let display: Size | undefined;
 let box: Size | undefined;

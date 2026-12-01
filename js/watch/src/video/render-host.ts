@@ -2,6 +2,8 @@ import type * as Catalog from "@moq/hang/catalog";
 import type { Size } from "./backing";
 import RenderWorker from "./render-worker.ts?worklet";
 
+const performance = globalThis.performance;
+
 /** Messages from a {@link RenderHost} to its worker. */
 export type Message =
 	| { type: "init"; canvas: OffscreenCanvas }

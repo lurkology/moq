@@ -2,6 +2,7 @@ import { Time } from "@moq/net";
 import { Effect, type Getter, Signal } from "@moq/signals";
 import { MAX_DEBT } from "../sync";
 import type { Align, Data, InitPost, InitShared, Latency, Reset, State, Truncate } from "./render";
+import { allocRendered, RenderedLog, RenderedReader } from "./rendered";
 import { allocSharedRingBuffer, SharedRingBuffer } from "./shared-ring-buffer";
 
 /**
@@ -173,6 +174,12 @@ export interface AudioBuffer {
 	playhead(context: BaseAudioContext): Playhead | undefined;
 
 	/**
+	 * The media timestamp the ring was rendering at context time `at`, from what the worklet recorded it rendered, or
+	 * undefined when that wasn't recorded or was on another timeline.
+	 */
+	rendered(at: number): Time.Micro | undefined;
+
+	/**
 	 * Samples the reader has played off the clock's debt so far, wrapping at 2^32: how much further than real time
 	 * its stretch has read, which falls short of the speed asked where the audio won't hide a skip. Undefined until
 	 * it has said.
@@ -235,6 +242,8 @@ class SharedAudioBuffer implements AudioBuffer {
 	readonly channels: number;
 	#worklet: AudioWorkletNode;
 	#ring: SharedRingBuffer;
+	readonly #renderedInit = allocRendered();
+	readonly #rendered = new RenderedReader(this.#renderedInit);
 
 	readonly #timestamp = new Signal<Time.Micro>(0 as Time.Micro);
 	readonly timestamp: Getter<Time.Micro> = this.#timestamp;
@@ -262,7 +271,7 @@ class SharedAudioBuffer implements AudioBuffer {
 		this.#ring = new SharedRingBuffer(init);
 		this.#ring.setLatency(latencySamples);
 
-		const msg: InitShared = { type: "init-shared", ...init };
+		const msg: InitShared = { type: "init-shared", ...init, rendered: this.#renderedInit };
 		worklet.port.postMessage(msg);
 
 		// Poll the shared control array and reflect it into signals.
@@ -294,7 +303,7 @@ class SharedAudioBuffer implements AudioBuffer {
 			const newCapacity = Math.max(this.rate, samples * 2);
 			this.#ring = this.#ring.resize(newCapacity);
 
-			const msg: InitShared = { type: "init-shared", ...this.#ring.init };
+			const msg: InitShared = { type: "init-shared", ...this.#ring.init, rendered: this.#renderedInit };
 			this.#worklet.port.postMessage(msg);
 		}
 	}
@@ -310,6 +319,13 @@ class SharedAudioBuffer implements AudioBuffer {
 	playhead(context: BaseAudioContext): Playhead | undefined {
 		if (!this.#ring.anchored || this.#ring.stalled) return undefined;
 		return { timestamp: this.#ring.timestamp, at: context.currentTime };
+	}
+
+	rendered(at: number): Time.Micro | undefined {
+		if (!this.#ring.anchored) return undefined;
+		const hit = this.#rendered.at(at);
+		if (hit === undefined || hit.timeline !== this.#ring.timeline) return undefined;
+		return this.#ring.timestampOf(hit.read);
 	}
 
 	gained(): number | undefined {
@@ -349,8 +365,9 @@ class PostAudioBuffer implements AudioBuffer {
 	// Bumped per reset. A state message posted before the worklet saw the reset reports the old
 	// timeline's playhead, which would open the gate for the new one.
 	#epoch = 0;
-	// The last state the worklet reported on the current timeline.
+	// The last state the worklet reported on the current timeline, and what it rendered on it.
 	#state?: State;
+	#rendered = new RenderedLog();
 
 	#signals = new Effect();
 
@@ -373,6 +390,7 @@ class PostAudioBuffer implements AudioBuffer {
 				this.#stalled.set(data.stalled);
 				if (data.epoch === this.#epoch) {
 					this.#state = data;
+					this.#rendered.add(data.rendered);
 					this.#backpressure.observe(data.anchored ? data.timestamp : undefined, data.stalled);
 				}
 			}
@@ -422,9 +440,15 @@ class PostAudioBuffer implements AudioBuffer {
 		return this.#state?.gained;
 	}
 
+	rendered(at: number): Time.Micro | undefined {
+		const timestamp = this.#rendered.at(at);
+		return timestamp === undefined ? undefined : (timestamp as Time.Micro);
+	}
+
 	reset(): void {
 		this.#epoch++;
 		this.#state = undefined;
+		this.#rendered.clear();
 		const msg: Reset = { type: "reset", epoch: this.#epoch };
 		this.#worklet.port.postMessage(msg);
 		this.#backpressure.reset();
