@@ -1239,7 +1239,7 @@ var zt = 2e3, Bt = 3e4, Vt = 250, Ht = 1e3, Ut = r.Milli(10), W = class {
 		let n = e.get(this.#r) ?? t.sampleRate, i = t.numberOfChannels;
 		e.set(this.#e.sampleRate, n);
 		let a = new AudioContext({
-			latencyHint: "interactive",
+			latencyHint: .1,
 			sampleRate: n
 		});
 		e.set(this.#e.context, a), e.cleanup(() => a.close()), e.spawn(async () => {
@@ -3103,4 +3103,4 @@ var Qn = class {
 //#endregion
 export { W as _, gn as a, je as b, fn as c, dn as d, q as f, Kt as g, qt as h, Q as i, J as l, rn as m, Qn as n, hn as o, an as p, Kn as r, pn as s, $n as t, un as u, E as v, be as y };
 
-//# sourceMappingURL=player-BW5s4TWt.js.map
+//# sourceMappingURL=player-B-AQv_6M.js.map
