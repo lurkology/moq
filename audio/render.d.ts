@@ -53,7 +53,7 @@ export interface State {
     timestamp: Time.Micro;
     stalled: boolean;
     anchored: boolean;
-    dry: boolean;
+    at: number;
     gained: number;
     epoch: number;
 }

@@ -9,6 +9,11 @@ import { type Getter } from "@moq/signals";
  *
  * Use `createAudioBuffer()` to pick the right implementation automatically.
  */
+/** A playhead and the time on the context's clock the sample there renders at. */
+export type Playhead = {
+    timestamp: Time.Micro;
+    at: number;
+};
 export interface AudioBuffer {
     readonly rate: number;
     readonly channels: number;
@@ -32,8 +37,12 @@ export interface AudioBuffer {
      * plays at `rate`, the clock's own speed.
      */
     align(timestamp: Time.Micro, tolerance: Time.Micro, at: number, rate: number): void;
-    /** Where the playhead is now, as near as this side can tell, or undefined while it isn't playing. */
-    playhead(): Time.Micro | undefined;
+    /**
+     * Where the playhead is and the time on `context`'s clock its sample renders at, or undefined while it isn't
+     * playing. The playhead moves a device buffer at a time, a tenth of a second on some outputs; so does the context's
+     * clock, alongside it.
+     */
+    playhead(context: BaseAudioContext): Playhead | undefined;
     /**
      * Samples the reader has played off the clock's debt so far, wrapping at 2^32: how much further than real time
      * its stretch has read, which falls short of the speed asked where the audio won't hide a skip. Undefined until
