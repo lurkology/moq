@@ -81,6 +81,12 @@ export class AudioRingBuffer {
 		return Time.Micro.fromSecond((this.#readIndex / this.rate) as Time.Second);
 	}
 
+	/** The media timestamp of the next sample out, which a stretch under way plays behind what it has read. */
+	get emitting(): Time.Micro {
+		const behind = this.#stretch?.engaged && this.#stretched === this.#readIndex ? this.#stretch.next : 0;
+		return Time.Micro.fromSecond(((this.#readIndex + behind) / this.rate) as Time.Second);
+	}
+
 	/** Whether an insert has anchored the indices since creation or the last reset. */
 	get anchored(): boolean {
 		return this.#anchored;
@@ -310,21 +316,19 @@ export class AudioRingBuffer {
 			const buffer = this.#buffer;
 			const at = this.#slot;
 			const read = this.#readIndex;
-			const consumed = stretch.process(
+			const done = stretch.process(
 				output,
 				this.#speed,
 				(channel, i) => buffer[channel][at(read + i)],
 				this.length,
 			);
-			if (consumed !== undefined) {
+			if (done !== undefined) {
 				this.#phase = 0;
-				this.#gain(consumed, frames);
-				this.#readIndex += consumed;
+				this.#gain(done.consumed, done.filled);
+				this.#readIndex += done.consumed;
 				this.#stretched = this.#readIndex;
-				return frames;
+				return done.filled;
 			}
-			// Too little left to stretch: play what there is as it is.
-			stretch.reset();
 		}
 
 		if (this.#speed !== 1 || this.#phase !== 0) {

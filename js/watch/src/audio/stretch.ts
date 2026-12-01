@@ -56,6 +56,12 @@ export class Stretch {
 	#engaged = false;
 	// The last frame was taken at offset zero a whole hop on: the output is the input again.
 	#aligned = false;
+	// The input ran out under the stretch, whose last frame faded out instead: nothing follows it.
+	#dry = false;
+	// Where in the input each hop waiting in the fifo was taken from, and how much of the first has played: what is
+	// being heard, which runs behind what the stretch has read.
+	#chunks: number[] = [];
+	#chunkHead = 0;
 
 	constructor(channels: number, rate: number) {
 		this.channels = channels;
@@ -79,39 +85,63 @@ export class Stretch {
 		return this.#size + this.#search;
 	}
 
+	/** Where in the input, in samples past the playhead, the next sample out of the stretch comes from. */
+	get next(): number {
+		return this.#chunks.length ? this.#chunks[0] + this.#chunkHead : this.#position;
+	}
+
 	/** Drop the stretch, as when something else moved the playhead. */
 	reset(): void {
 		this.#engaged = false;
 		this.#aligned = false;
+		this.#dry = false;
 		this.#fifoLength = 0;
 		this.#position = 0;
+		this.#chunks = [];
+		this.#chunkHead = 0;
 	}
 
 	/**
-	 * Fill `output` with the input played at `speed`, and return how many input samples that consumed, or undefined
-	 * when `available` input past the playhead isn't enough to make it. Once `speed` is back inside `STRETCH_ABOVE`, it
-	 * winds the stretch down and then copies the input through, with `engaged` false once it has.
+	 * Fill `output` with the input played at `speed`, and return how many input samples that consumed and how many
+	 * output samples it filled, or undefined when it isn't under way and won't start: at unity, or with too little input
+	 * past the playhead (`available`) to. Once `speed` is back inside `STRETCH_ABOVE`, or the input runs short, it winds
+	 * the stretch down and then copies the input through, with `engaged` false once it has; input that runs out
+	 * altogether fades the last frame out, and leaves the rest of the output unfilled.
 	 */
-	process(output: Float32Array[], speed: number, read: Source, available: number): number | undefined {
+	process(
+		output: Float32Array[],
+		speed: number,
+		read: Source,
+		available: number,
+	): { consumed: number; filled: number } | undefined {
 		const frames = output[0].length;
 		const winding = Math.abs(speed - 1) <= STRETCH_ABOVE;
 		if (!this.#engaged) {
-			if (winding) return undefined;
+			if (winding || this.lookahead > available) return undefined;
 			this.#engage(read);
 		}
 
-		while (this.#fifoLength < frames) {
-			// Unwound: what's left is the input itself, from the next frame's start on.
-			if (winding && this.#aligned) break;
+		while (this.#fifoLength < frames && !this.#aligned) {
 			const start = Math.round(this.#position);
-			if (start + this.lookahead > available) return undefined;
-			const match = winding ? undefined : this.#seek(read, start);
-			const offset = match?.offset ?? 0;
-			const loudness = this.#naturalEnergy / (this.#natural.length * this.channels * this.channels);
-			this.#emit(read, start + offset);
-			this.#aligned = winding && offset === 0 && Number.isInteger(this.#position);
-			this.#position += match ? this.#hop * this.#pace(speed, match.score, loudness) : this.#hop;
-			if (winding) this.#position = Math.round(this.#position);
+			if (!winding && start + this.lookahead <= available) {
+				const match = this.#seek(read, start);
+				const loudness = this.#naturalEnergy / (this.#natural.length * this.channels * this.channels);
+				this.#emit(read, start + match.offset);
+				this.#position += this.#hop * this.#pace(speed, match.score, loudness);
+				continue;
+			}
+			// Winding down, asked to or for want of input: a frame at offset zero on a whole sample, after which the
+			// output is the input again, from the next frame's start on.
+			if (start + this.#size <= available) {
+				this.#emit(read, start);
+			} else {
+				// Too little for a whole frame: the next hop over the tail without one, or the tail fading out alone.
+				const last = start + this.#hop <= available;
+				this.#close(read, start, last);
+				this.#dry = !last;
+			}
+			this.#position = start + this.#hop;
+			this.#aligned = true;
 		}
 
 		const fromFifo = Math.min(frames, this.#fifoLength);
@@ -121,22 +151,52 @@ export class Stretch {
 			fifo.copyWithin(0, fromFifo, this.#fifoLength);
 		}
 		this.#fifoLength -= fromFifo;
+		this.#played(fromFifo);
 
 		let consumed = Math.floor(this.#position);
 		if (fromFifo < frames) {
-			// Unwound mid-quantum: the rest is copied straight from where the next frame would have started.
-			const direct = frames - fromFifo;
-			if (consumed + direct > available) return undefined;
+			// Unwound mid-quantum: the rest is copied straight from where the next frame would have started, as far as
+			// the input goes.
+			const direct = this.#dry ? 0 : Math.max(0, Math.min(frames - fromFifo, available - consumed));
 			for (let channel = 0; channel < this.channels; channel++) {
 				for (let i = 0; i < direct; i++) output[channel][fromFifo + i] = read(channel, consumed + i);
 			}
+			if (this.#dry) consumed -= this.#hop;
 			consumed += direct;
 			this.reset();
-			return consumed;
+			return { consumed, filled: fromFifo + direct };
 		}
 
 		this.#position -= consumed;
-		return consumed;
+		for (let i = 0; i < this.#chunks.length; i++) this.#chunks[i] -= consumed;
+		return { consumed, filled: frames };
+	}
+
+	// Count `played` samples out of the fifo against the hops they came from.
+	#played(played: number): void {
+		while (played > 0 && this.#chunks.length) {
+			const take = Math.min(played, this.#hop - this.#chunkHead);
+			this.#chunkHead += take;
+			played -= take;
+			if (this.#chunkHead === this.#hop) {
+				this.#chunks.shift();
+				this.#chunkHead = 0;
+			}
+		}
+	}
+
+	// The last hop before the input runs out: the input from `at` laid over the tail when `next` is there, or the tail
+	// fading out alone when it isn't. No tail follows it.
+	#close(read: Source, at: number, next: boolean): void {
+		const hop = this.#hop;
+		for (let channel = 0; channel < this.channels; channel++) {
+			const fifo = this.#fifo[channel];
+			const tail = this.#tail[channel];
+			for (let i = 0; i < hop; i++)
+				fifo[this.#fifoLength + i] = tail[i] + (next ? read(channel, at + i) * this.#window[i] : 0);
+		}
+		this.#fifoLength += hop;
+		this.#chunks.push(at);
 	}
 
 	// Start as if the frame before had been taken a hop back at offset zero, which lays the first one seamlessly over
@@ -144,8 +204,11 @@ export class Stretch {
 	#engage(read: Source): void {
 		this.#engaged = true;
 		this.#aligned = false;
+		this.#dry = false;
 		this.#fifoLength = 0;
 		this.#position = 0;
+		this.#chunks = [];
+		this.#chunkHead = 0;
 		for (let channel = 0; channel < this.channels; channel++) {
 			const tail = this.#tail[channel];
 			for (let i = 0; i < this.#hop; i++) tail[i] = read(channel, i) * this.#window[this.#hop + i];
@@ -200,6 +263,7 @@ export class Stretch {
 			}
 		}
 		this.#fifoLength += hop;
+		this.#chunks.push(at);
 		this.#follow(read, at + hop);
 	}
 

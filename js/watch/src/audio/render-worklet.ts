@@ -59,7 +59,7 @@ class Render extends AudioWorkletProcessor {
 			const cursor = backend.cursor;
 			this.#rendered?.record(currentTime, cursor.read, cursor.timeline);
 		} else if (backend?.anchored) {
-			this.#log.push(currentTime, backend.timestamp);
+			this.#log.push(currentTime, backend.emitting);
 		}
 		const samplesRead = backend?.read(output) ?? 0;
 

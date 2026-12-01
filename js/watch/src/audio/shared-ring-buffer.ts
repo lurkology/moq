@@ -417,26 +417,24 @@ export class SharedRingBuffer {
 		if (stretch.engaged || Math.abs(speed - 1) > STRETCH_ABOVE) {
 			const samples = this.#samples;
 			const at = this.#slot;
-			const consumed = stretch.process(
+			const done = stretch.process(
 				output,
 				speed,
 				(channel, i) => samples[channel][at((read + i) | 0)],
 				available,
 			);
-			if (consumed !== undefined) {
+			if (done !== undefined) {
 				this.#phase = 0;
-				const published = pack(epochOf(state), (read + consumed) | 0);
+				const published = pack(epochOf(state), (read + done.consumed) | 0);
 				if (Atomics.compareExchange(this.#state, 0, state, published) !== state) {
 					for (const channel of output) channel.fill(0);
 					stretch.reset();
 					return 0;
 				}
-				this.#stretched = (read + consumed) | 0;
-				this.#gain(consumed, frames, speed);
-				return frames;
+				this.#stretched = (read + done.consumed) | 0;
+				this.#gain(done.consumed, done.filled, speed);
+				return done.filled;
 			}
-			// Too little left to stretch: play what there is as it is.
-			stretch.reset();
 		}
 
 		if (speed !== 1 || this.#phase !== 0) {
@@ -673,9 +671,12 @@ export class SharedRingBuffer {
 		return Time.Micro.fromSecond(((this.#anchor + this.#unwrapRead()) / this.rate) as Time.Second);
 	}
 
-	/** Where the reader is and the timeline it's on, to record what it renders. AudioWorklet only. */
+	/** Where the next sample out comes from and the timeline it's on, to record what it renders. AudioWorklet only. */
 	get cursor(): { read: number; timeline: number } {
-		return { read: readOf(Atomics.load(this.#state, 0)), timeline: Atomics.load(this.#control, TIMELINE) };
+		const read = readOf(Atomics.load(this.#state, 0));
+		// A stretch under way plays behind what it has read.
+		const behind = this.#stretch?.engaged && this.#stretched === read ? Math.round(this.#stretch.next) : 0;
+		return { read: (read + behind) | 0, timeline: Atomics.load(this.#control, TIMELINE) };
 	}
 
 	/** The timeline the ring is on, which a re-anchor moves to the next. */
