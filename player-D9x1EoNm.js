@@ -1311,7 +1311,7 @@ function Xt() {
 	let e = typeof location > "u" ? null : new URLSearchParams(location.search).get("buffer");
 	if (e === "interactive" || e === "balanced" || e === "playback") return e;
 	let t = Number(e);
-	return e && Number.isFinite(t) && t > 0 ? t / 1e3 : Yt ? .05 : "interactive";
+	return e && Number.isFinite(t) && t > 0 ? t / 1e3 : Yt ? .03 : "interactive";
 }
 var W = 3e4, Zt = 250, Qt = 1e3, $t = r.Milli(10), G = class {
 	in;
@@ -3270,4 +3270,4 @@ var dr = class {
 //#endregion
 export { G as _, En as a, Fe as b, Sn as c, xn as d, J as f, nn as g, rn as h, Q as i, Y as l, mn as m, dr as n, Tn as o, hn as p, ar as r, Cn as s, fr as t, bn as u, T as v, xe as y };
 
-//# sourceMappingURL=player-C-yLr_WM.js.map
+//# sourceMappingURL=player-D9x1EoNm.js.map
