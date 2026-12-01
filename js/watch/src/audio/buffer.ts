@@ -116,8 +116,8 @@ class Backpressure {
 	}
 }
 
-// The worklet reports its state every few render quanta, about 13ms.
-const STATE_STALE = 50;
+// The worklet reports its state every few render quanta, about 13 ms of context time.
+const STATE_STALE = 0.05;
 
 /** Convert a sample count to a Time.Micro duration at the given sample rate. */
 function samplesToMicro(samples: number, rate: number): Time.Micro {
@@ -133,6 +133,9 @@ function samplesToMicro(samples: number, rate: number): Time.Micro {
  *
  * Use `createAudioBuffer()` to pick the right implementation automatically.
  */
+/** A playhead and the time on the context's clock the sample there renders at. */
+export type Playhead = { timestamp: Time.Micro; at: number };
+
 export interface AudioBuffer {
 	readonly rate: number;
 	readonly channels: number;
@@ -162,8 +165,12 @@ export interface AudioBuffer {
 	 */
 	align(timestamp: Time.Micro, tolerance: Time.Micro, at: number, rate: number): void;
 
-	/** Where the playhead is now, as near as this side can tell, or undefined while it isn't playing. */
-	playhead(): Time.Micro | undefined;
+	/**
+	 * Where the playhead is and the time on `context`'s clock its sample renders at, or undefined while it isn't
+	 * playing. The playhead moves a device buffer at a time, a tenth of a second on some outputs; so does the context's
+	 * clock, alongside it.
+	 */
+	playhead(context: BaseAudioContext): Playhead | undefined;
 
 	/**
 	 * Samples the reader has played off the clock's debt so far, wrapping at 2^32: how much further than real time
@@ -300,8 +307,9 @@ class SharedAudioBuffer implements AudioBuffer {
 		this.#ring.align(timestamp, tolerance, rate);
 	}
 
-	playhead(): Time.Micro | undefined {
-		return this.#ring.anchored && !this.#ring.stalled ? this.#ring.timestamp : undefined;
+	playhead(context: BaseAudioContext): Playhead | undefined {
+		if (!this.#ring.anchored || this.#ring.stalled) return undefined;
+		return { timestamp: this.#ring.timestamp, at: context.currentTime };
 	}
 
 	gained(): number | undefined {
@@ -341,8 +349,8 @@ class PostAudioBuffer implements AudioBuffer {
 	// Bumped per reset. A state message posted before the worklet saw the reset reports the old
 	// timeline's playhead, which would open the gate for the new one.
 	#epoch = 0;
-	// The last state the worklet reported on the current timeline, and when it came.
-	#state?: { state: State; at: number };
+	// The last state the worklet reported on the current timeline.
+	#state?: State;
 
 	#signals = new Effect();
 
@@ -364,7 +372,7 @@ class PostAudioBuffer implements AudioBuffer {
 				this.#timestamp.set(data.timestamp);
 				this.#stalled.set(data.stalled);
 				if (data.epoch === this.#epoch) {
-					this.#state = { state: data, at: performance.now() };
+					this.#state = data;
 					this.#backpressure.observe(data.anchored ? data.timestamp : undefined, data.stalled);
 				}
 			}
@@ -401,20 +409,17 @@ class PostAudioBuffer implements AudioBuffer {
 		this.#worklet.port.postMessage(msg);
 	}
 
-	playhead(): Time.Micro | undefined {
-		const last = this.#state;
-		if (!last?.state.anchored || last.state.stalled) return undefined;
-		// A worklet that stopped rendering stops reporting, and one the main thread hasn't heard from in a while,
-		// while it was busy, reports a playhead too old to tell lag by.
-		const elapsed = performance.now() - last.at;
-		if (elapsed > STATE_STALE) return undefined;
-		// A ring that ran dry waits where its audio stopped.
-		if (last.state.dry) return last.state.timestamp;
-		return (last.state.timestamp + elapsed * 1000) as Time.Micro;
+	playhead(context: BaseAudioContext): Playhead | undefined {
+		const state = this.#state;
+		if (!state?.anchored || state.stalled) return undefined;
+		// The main thread hasn't heard from the worklet in a while, busy, and the playhead it last had is too old to
+		// tell lag by.
+		if (context.currentTime - state.at > STATE_STALE) return undefined;
+		return { timestamp: state.timestamp, at: state.at };
 	}
 
 	gained(): number | undefined {
-		return this.#state?.state.gained;
+		return this.#state?.gained;
 	}
 
 	reset(): void {

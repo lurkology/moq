@@ -133,7 +133,7 @@ describe("PostAudioBuffer", () => {
 						timestamp: (timestamp ?? 0) as Time.Micro,
 						stalled,
 						anchored: timestamp !== undefined,
-						dry: false,
+						at: 0,
 						gained: 0,
 						epoch,
 					};

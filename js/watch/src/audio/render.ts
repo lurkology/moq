@@ -68,8 +68,8 @@ export interface State {
 	stalled: boolean;
 	// Whether `timestamp` is on the current timeline: it reads 0 until a frame anchors the ring.
 	anchored: boolean;
-	// Whether the last quantum ran out of audio, which leaves the playhead standing still.
-	dry: boolean;
+	// The context time the sample at `timestamp` renders at.
+	at: number;
 	// Samples played off the clock's debt so far (see `AudioBuffer.gained`).
 	gained: number;
 	// The epoch of the last reset the worklet applied.

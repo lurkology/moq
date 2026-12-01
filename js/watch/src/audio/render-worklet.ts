@@ -71,7 +71,7 @@ class Render extends AudioWorkletProcessor {
 					timestamp: backend.timestamp,
 					stalled: backend.stalled,
 					anchored: backend.anchored,
-					dry: samplesRead < output[0].length,
+					at: currentTime + output[0].length / sampleRate,
 					gained: Math.round(backend.gained),
 					epoch: this.#epoch,
 				};
