@@ -48,13 +48,13 @@ var b = 250, ee = 4e3, x = class {
 		let n = this.#e;
 		this.#e = Math.min(n * 2, ee), console.debug(`${t}: subscription over, subscribing again in ${n}ms`), e.timer(() => this.count.update((e) => e + 1), n);
 	}
-}, S = 20, C = 100, te = 2e3, w = 1e3, ne = .98, re = .97, T = 50, ie = 3e4, ae = 1e3, oe = .85, se = 5e3, ce = 500, le = 6e4, ue = 6e4, de = 1e4, fe = 80, pe = class {
+}, S = 20, C = 100, te = 2e3, ne = 1e3, re = .98, ie = .97, w = 50, ae = 3e4, oe = 1e3, se = .85, ce = 5e3, le = 500, ue = 6e4, de = 6e4, fe = 1e4, pe = 80, me = class {
 	#e = new Float64Array(C);
 	#t = 0;
 	#n;
 	#r;
 	#i = 300;
-	#a = se;
+	#a = ce;
 	#o;
 	#s = Infinity;
 	#c;
@@ -76,36 +76,36 @@ var b = 250, ee = 4e3, x = class {
 			let n = this.#e[e];
 			this.#e[e] = 0, this.#e[Math.max(0, e - t)] += n;
 		}
-		this.#t = Math.max(0, this.#t - e), this.#s = Infinity, this.#c = void 0, this.#r = void 0, this.#i = Math.max(300, Math.ceil((this.#i - e) / T) * T);
+		this.#t = Math.max(0, this.#t - e), this.#s = Infinity, this.#c = void 0, this.#r = void 0, this.#i = Math.max(300, Math.ceil((this.#i - e) / w) * w);
 	}
 	stalled(e, t) {
-		this.#u = this.#u.filter((e) => t - e < le), this.#u.push(t), this.#u.length >= 2 && e < te && (this.#t = Math.max(this.#t, e));
+		this.#u = this.#u.filter((e) => t - e < ue), this.#u.push(t), this.#u.length >= 2 && e < te && (this.#t = Math.max(this.#t, e));
 	}
 	short(e, t) {
 		this.stalled(this.#i - 40 + e, t);
 	}
 	add(e, t) {
-		return this.#s = Math.min(this.#s, e), this.#c === void 0 ? this.#c = t + de : t >= this.#c && (this.#s >= fe && (this.#l = this.#s), this.#s = Infinity, this.#c = t + de), e >= ce ? this.#i : (this.#n === void 0 ? this.#n = t + w : t >= this.#n && (this.#d(t), this.#t = 0, this.#n = t + w), this.#t = Math.max(this.#t, e), this.#i);
+		return this.#s = Math.min(this.#s, e), this.#c === void 0 ? this.#c = t + fe : t >= this.#c && (this.#s >= pe && (this.#l = this.#s), this.#s = Infinity, this.#c = t + fe), e >= le ? this.#i : (this.#n === void 0 ? this.#n = t + ne : t >= this.#n && (this.#d(t), this.#t = 0, this.#n = t + ne), this.#t = Math.max(this.#t, e), this.#i);
 	}
 	#d(e) {
-		let t = this.#i > ae, n = t ? oe : ne;
+		let t = this.#i > oe, n = t ? se : re;
 		for (let e = 0; e < C; e++) this.#e[e] *= n;
 		this.#e[Math.floor(Math.max(0, this.#t) / S)] += 1 - n;
 		let r = 0;
-		for (let e = this.#e[0]; e < re && r < 99;) e += this.#e[++r];
-		let i = (r + 2) * S, a = Math.min(te, Math.max(300, Math.ceil(i / T) * T));
-		if (this.#o !== void 0 && e - this.#o >= ue && (this.#o = void 0, t || (this.#a = se)), a >= this.#i) {
-			a > ae && !t && this.#o !== void 0 && (this.#a = Math.min(this.#a * 2, ie)), this.#i = a, this.#r = void 0;
+		for (let e = this.#e[0]; e < ie && r < 99;) e += this.#e[++r];
+		let i = (r + 2) * S, a = Math.min(te, Math.max(300, Math.ceil(i / w) * w));
+		if (this.#o !== void 0 && e - this.#o >= de && (this.#o = void 0, t || (this.#a = ce)), a >= this.#i) {
+			a > oe && !t && this.#o !== void 0 && (this.#a = Math.min(this.#a * 2, ae)), this.#i = a, this.#r = void 0;
 			return;
 		}
-		this.#r ??= e, e - this.#r >= (t ? this.#a : ie) && (t && (this.#o = e), this.#i = a, this.#r = void 0);
+		this.#r ??= e, e - this.#r >= (t ? this.#a : ae) && (t && (this.#o = e), this.#i = a, this.#r = void 0);
 	}
-}, me = r.Milli(20), he = r.Milli(100), ge = r.Milli(3e3), _e = 60, ve = 1500, ye = .02, be = 1.25, xe = 30, Se = .002, Ce = .3, we = 1e3, Te = 1e4, E = Te * .25, D = E, Ee = Te, De = 1e3, Oe = 2e3, O = 1e3, ke = 250, Ae = 120, je = class e {
+}, he = r.Milli(20), ge = r.Milli(100), _e = r.Milli(3e3), ve = 60, ye = 1500, be = .02, xe = 1.25, Se = 30, Ce = .002, we = .3, Te = 1e3, Ee = 1e4, T = Ee * .25, E = T, De = Ee, Oe = 1e3, ke = 2e3, Ae = 1e3, je = 250, Me = 120, Ne = class e {
 	in;
 	#e = {
 		reference: new a(void 0),
 		delay: new a(r.Milli.zero),
-		jitter: new a(he),
+		jitter: new a(ge),
 		timestamp: new a(void 0),
 		buffered: new a(!1),
 		maxAge: new a(r.Milli.zero),
@@ -148,23 +148,23 @@ var b = 250, ee = 4e3, x = class {
 	}
 	#C(e) {
 		let t = e.get(this.#e.instant), n = e.get(this.#e.buffered), i = e.get(this.#e.maxAge), a = !t && !n;
-		if (this.#e.backlog.set(a ? r.Milli.add(i, r.Milli(D)) : i), !a) {
+		if (this.#e.backlog.set(a ? r.Milli.add(i, r.Milli(E)) : i), !a) {
 			this.#T(0, r.Milli.now());
 			return;
 		}
 		e.interval(() => {
 			let e = r.Milli.now(), t = this.#w(e);
-			if (t > D && this.#A(e, O)) return;
+			if (t > E && this.#A(e, Ae)) return;
 			let n = this.#u;
-			if (n && t > 0 && e - n.at > Ee) {
-				if (t > n.debt / 2 && this.#A(e, O)) return;
+			if (n && t > 0 && e - n.at > De) {
+				if (t > n.debt / 2 && this.#A(e, Ae)) return;
 				this.#u = {
 					at: e,
 					debt: t
 				};
 			}
 			this.#T(t, e);
-		}, ke);
+		}, je);
 	}
 	#w(e) {
 		let t = this.#t - (this.#i - 1) * (e - this.#n);
@@ -175,12 +175,12 @@ var b = 250, ee = 4e3, x = class {
 			at: t,
 			debt: e
 		} : e <= 0 && this.#u !== void 0 && (this.#u = void 0, this.#d = t), this.#t = e, this.#n = t, this.#r = this.#E(e);
-		let n = t - this.#l < we ? this.#c : 1;
+		let n = t - this.#l < Te ? this.#c : 1;
 		this.#i = 1 + (this.#r - 1) * n, this.#e.rate.set(this.#r), this.#a.set(this.#i), this.#e.debt.set(r.Milli(Math.round(e)));
 	}
 	#E(e) {
 		if (e === 0 || e > 0 && this.#O()) return 1;
-		let t = Math.abs(e), n = e > 0 ? .25 : .09999999999999998, r = t < xe ? Se : Math.min(Math.max(t / ve, ye), n);
+		let t = Math.abs(e), n = e > 0 ? .25 : .09999999999999998, r = t < Se ? Ce : Math.min(Math.max(t / ye, be), n);
 		return 1 + Math.sign(e) * r;
 	}
 	pay(e) {
@@ -190,18 +190,18 @@ var b = 250, ee = 4e3, x = class {
 		if (this.#o = 0, this.#s = 0, e !== void 0) {
 			if (Math.abs(a) >= 2) {
 				let n = Math.min(1.5, Math.max(0, e / a));
-				this.#c = t - this.#l < we ? this.#c + Ce * (n - this.#c) : n, this.#l = t;
+				this.#c = t - this.#l < Te ? this.#c + we * (n - this.#c) : n, this.#l = t;
 			}
 			this.#T(n + i - e, t);
 		}
 	}
 	#D(e) {
-		return this.#r > 1.002 || e - this.#d < De;
+		return this.#r > 1.002 || e - this.#d < Oe;
 	}
 	#O() {
 		for (let e of this.#v) {
 			let t = e();
-			if (t !== void 0 && t < Ae) return !0;
+			if (t !== void 0 && t < Me) return !0;
 		}
 		return !1;
 	}
@@ -210,16 +210,16 @@ var b = 250, ee = 4e3, x = class {
 		for (let t of this.#g.peek()) e = Math.max(e, t.latency.peek() ?? 0);
 		return Math.max(0, e - this.#e.presentation.peek());
 	}
-	#A(e, t = _e) {
+	#A(e, t = ve) {
 		let n = this.#w(e), r = this.#e.reference.peek(), i = this.#e.timestamp.peek(), a = r === void 0 || i === void 0 ? 0 : Math.max(0, e - r - i);
 		return n - a < t ? !1 : (this.#f = e, this.#u = void 0, this.#T(a, e), this.#e.jumps.update((e) => e + 1), !0);
 	}
-	#j(e, t, n = _e) {
-		return !(e < n || t < this.#x || t - this.#f < Oe || typeof document < "u" && document.hidden || this.in.delay.peek() === "instant" || this.#e.buffered.peek());
+	#j(e, t, n = ve) {
+		return !(e < n || t < this.#x || t - this.#f < ke || typeof document < "u" && document.hidden || this.in.delay.peek() === "instant" || this.#e.buffered.peek());
 	}
 	owe(e) {
 		let t = r.Milli.now();
-		this.#j(e, t, 0) && (this.#D(t) || this.#y?.short(e, t), this.#T(this.#w(t) + e, t), this.#t > D && this.#A(t));
+		this.#j(e, t, 0) && (this.#D(t) || this.#y?.short(e, t), this.#T(this.#w(t) + e, t), this.#t > E && this.#A(t));
 	}
 	register(e) {
 		let t = { jitter: e };
@@ -249,7 +249,7 @@ var b = 250, ee = 4e3, x = class {
 	}
 	#P(e) {
 		if (e.get(this.in.delay) !== "adaptive") return;
-		let t = new pe();
+		let t = new me();
 		this.#y = t, this.#b.set(r.Milli(t.delay)), e.cleanup(() => {
 			this.#y = void 0;
 		});
@@ -267,11 +267,11 @@ var b = 250, ee = 4e3, x = class {
 		let n = e.get(this.in.probe)?.rtt;
 		if (n !== void 0) {
 			this.#m = this.#m === void 0 ? n : Math.min(this.#m, n);
-			let e = r.Milli(Math.max(me, this.#m * 1.25));
+			let e = r.Milli(Math.max(he, this.#m * 1.25));
 			this.#e.jitter.set(e);
 			return;
 		}
-		this.#m = void 0, this.#e.jitter.set(he);
+		this.#m = void 0, this.#e.jitter.set(ge);
 	}
 	#I(e) {
 		let t = e.get(this.in.delay);
@@ -298,7 +298,7 @@ var b = 250, ee = 4e3, x = class {
 		this.#z(e, t), this.#R(e);
 	}
 	settle() {
-		this.#x = r.Milli.now() + ge;
+		this.#x = r.Milli.now() + _e;
 	}
 	#R(e) {
 		let t = this.#y;
@@ -317,7 +317,7 @@ var b = 250, ee = 4e3, x = class {
 			return;
 		}
 		let s = this.#e.delay.peek(), c = this.#w(i), l = r.Milli.add(r.Milli.sub(o, a), r.Milli(s + c)), u = n === "audio" ? this.#k() : 0;
-		if (l < u && this.#j(u - l, i) && (this.#y?.stalled(r.Milli.sub(a, o), i), this.#T(c + u - l, i), l = r.Milli(u), this.#t > D && this.#A(i)), l < 0) {
+		if (l < u && this.#j(u - l, i) && (this.#y?.stalled(r.Milli.sub(a, o), i), this.#T(c + u - l, i), l = r.Milli(u), this.#t > E && this.#A(i)), l < 0) {
 			let e = this.#p.get(n);
 			e ? (e.count++, e.maxMs = Math.max(e.maxMs, -l)) : this.#p.set(n, {
 				count: 1,
@@ -380,16 +380,16 @@ var b = 250, ee = 4e3, x = class {
 	close() {
 		this.#S.close();
 	}
-}, Me = 128;
-function Ne(e) {
+}, Pe = 128;
+function Fe(e) {
 	return Math.ceil(e / 4);
 }
-function Pe(e, t) {
-	return Math.max(Me, Math.ceil(e * r.Second.fromMilli(t)));
+function Ie(e, t) {
+	return Math.max(Pe, Math.ceil(e * r.Second.fromMilli(t)));
 }
 //#endregion
 //#region src/audio/slew.ts
-var Fe = .003, Ie = .25, Le = .006, Re = .001, ze = class {
+var Le = .003, Re = .25, ze = .006, Be = .001, Ve = class {
 	#e;
 	#t;
 	#n = 1;
@@ -397,18 +397,18 @@ var Fe = .003, Ie = .25, Le = .006, Re = .001, ze = class {
 		this.#e = e;
 	}
 	update(e) {
-		this.#t = this.#t === void 0 ? e : this.#t + Ie * (e - this.#t);
+		this.#t = this.#t === void 0 ? e : this.#t + Re * (e - this.#t);
 		let t = this.#t / this.#e;
-		return Math.abs(t) > Le ? this.#n = 1 + Math.sign(t) * Fe : (Math.abs(t) < Re || Math.sign(t) !== Math.sign(this.#n - 1)) && (this.#n = 1), this.#n;
+		return Math.abs(t) > ze ? this.#n = 1 + Math.sign(t) * Le : (Math.abs(t) < Be || Math.sign(t) !== Math.sign(this.#n - 1)) && (this.#n = 1), this.#n;
 	}
 	reset() {
 		this.#t = void 0, this.#n = 1;
 	}
-}, Be = .002;
-function Ve(e, t, n, r) {
+}, He = .002;
+function Ue(e, t, n, r) {
 	let i = e[0].length;
 	if (t <= 0) return !0;
-	let a = Math.max(1, Math.round(Be * n));
+	let a = Math.max(1, Math.round(He * n));
 	for (let n of e) {
 		if (r) for (let e = 0; e < Math.min(a, t); e++) n[e] *= (e + 1) / (a + 1);
 		if (t < i) {
@@ -418,10 +418,10 @@ function Ve(e, t, n, r) {
 	}
 	return t < i;
 }
-function k(e) {
+function D(e) {
 	return Math.round((e - 1) * 1e6);
 }
-function He(e, t, n) {
+function We(e, t, n) {
 	if (t === 1) {
 		let t = Math.round(e + n);
 		return {
@@ -437,7 +437,7 @@ function He(e, t, n) {
 		phase: r - i
 	};
 }
-function Ue(e, t, n, r, i, a) {
+function Ge(e, t, n, r, i, a) {
 	for (let o = 0; o < a.length; o++) {
 		let s = r + o * i, c = Math.floor(s), l = s - c, u = n + c, d = e[t(u - 1)], f = e[t(u)], p = e[t(u + 1)], m = e[t(u + 2)];
 		a[o] = f + .5 * l * (p - d + l * (2 * d - 5 * f + 4 * p - m + l * (3 * (f - p) + m - d)));
@@ -445,7 +445,7 @@ function Ue(e, t, n, r, i, a) {
 }
 //#endregion
 //#region src/audio/stretch.ts
-var We = .01, Ge = .02, Ke = .005, A = 4, qe = .5, Je = .02, Ye = 1e-6, Xe = 4, Ze = .5, Qe = 2, $e = .02, et = .002, tt = class {
+var Ke = .01, qe = .02, Je = .005, O = 4, Ye = .5, Xe = .02, Ze = 1e-6, Qe = 4, $e = .5, et = 2, tt = .02, nt = .002, rt = class {
 	channels;
 	#e;
 	#t;
@@ -461,9 +461,9 @@ var We = .01, Ge = .02, Ke = .005, A = 4, qe = .5, Je = .02, Ye = 1e-6, Xe = 4, 
 	#d = !1;
 	#f = !1;
 	constructor(e, t) {
-		this.channels = e, this.#e = 2 * Math.round(Ge * t / 2), this.#t = this.#e / 2, this.#n = Math.round(Ke * t), this.#r = new Float32Array(this.#e);
+		this.channels = e, this.#e = 2 * Math.round(qe * t / 2), this.#t = this.#e / 2, this.#n = Math.round(Je * t), this.#r = new Float32Array(this.#e);
 		for (let e = 0; e < this.#e; e++) this.#r[e] = .5 - .5 * Math.cos(2 * Math.PI * e / this.#e);
-		this.#i = Array.from({ length: e }, () => new Float32Array(this.#e * 2)), this.#o = Array.from({ length: e }, () => new Float32Array(this.#t)), this.#s = new Float32Array(Math.ceil(this.#t / A));
+		this.#i = Array.from({ length: e }, () => new Float32Array(this.#e * 2)), this.#o = Array.from({ length: e }, () => new Float32Array(this.#t)), this.#s = new Float32Array(Math.ceil(this.#t / O));
 	}
 	get engaged() {
 		return this.#d;
@@ -475,7 +475,7 @@ var We = .01, Ge = .02, Ke = .005, A = 4, qe = .5, Je = .02, Ye = 1e-6, Xe = 4, 
 		this.#d = !1, this.#f = !1, this.#a = 0, this.#u = 0;
 	}
 	process(e, t, n, r) {
-		let i = e[0].length, a = Math.abs(t - 1) <= We;
+		let i = e[0].length, a = Math.abs(t - 1) <= Ke;
 		if (!this.#d) {
 			if (a) return;
 			this.#p(n);
@@ -510,17 +510,17 @@ var We = .01, Ge = .02, Ke = .005, A = 4, qe = .5, Je = .02, Ye = 1e-6, Xe = 4, 
 		this.#_(e, 0);
 	}
 	#m(e, t, n) {
-		let r = this.#l ?? n, i = n < Ye || n < Je * r;
-		if (this.#l = r + (i ? et : $e) * (n - r), i) return Math.min(Qe, Math.max(Ze, 1 + (e - 1) * Xe));
-		let a = Math.min(1, Math.max(0, (t - qe) / .4));
+		let r = this.#l ?? n, i = n < Ze || n < Xe * r;
+		if (this.#l = r + (i ? nt : tt) * (n - r), i) return Math.min(et, Math.max($e, 1 + (e - 1) * Qe));
+		let a = Math.min(1, Math.max(0, (t - Ye) / .4));
 		return 1 + (e - 1) * a;
 	}
 	#h(e, t) {
-		let n = 0, r = -Infinity, i = A / 2;
+		let n = 0, r = -Infinity, i = O / 2;
 		for (let a = -this.#n; a <= this.#n; a += i) {
 			let i = 0, o = 1e-9;
 			for (let n = 0; n < this.#s.length; n++) {
-				let r = this.#v(e, t + a + n * A);
+				let r = this.#v(e, t + a + n * O);
 				i += r * this.#s[n], o += r * r;
 			}
 			let s = i / Math.sqrt(o);
@@ -542,7 +542,7 @@ var We = .01, Ge = .02, Ke = .005, A = 4, qe = .5, Je = .02, Ye = 1e-6, Xe = 4, 
 	#_(e, t) {
 		let n = 0;
 		for (let r = 0; r < this.#s.length; r++) {
-			let i = this.#v(e, t + r * A);
+			let i = this.#v(e, t + r * O);
 			this.#s[r] = i, n += i * i;
 		}
 		this.#c = n;
@@ -552,29 +552,29 @@ var We = .01, Ge = .02, Ke = .005, A = 4, qe = .5, Je = .02, Ye = 1e-6, Xe = 4, 
 		for (let r = 0; r < this.channels; r++) n += e(r, t);
 		return n;
 	}
-}, j = 0, M = 1, N = 2, P = 3, F = 4, I = 5, L = 6, R = 7, nt = 8, rt = 4294967295n;
-function z(e, t) {
+}, k = 0, A = 1, j = 2, M = 3, N = 4, P = 5, F = 6, I = 7, it = 8, at = 4294967295n;
+function L(e, t) {
 	return BigInt(e >>> 0) << 32n | BigInt(t >>> 0);
 }
-function B(e) {
+function R(e) {
 	return Number(e >> 32n) | 0;
 }
-function it(e) {
-	return !!(B(e) & 1);
+function ot(e) {
+	return !!(R(e) & 1);
 }
-function V(e) {
-	return Number(e & rt) | 0;
+function z(e) {
+	return Number(e & at) | 0;
 }
-function at(e) {
+function st(e) {
 	return e <= 1 ? 1 : 1 << 32 - Math.clz32(e - 1);
 }
-function ot(e, t, n, r = !1) {
+function B(e, t, n, r = !1) {
 	if (e <= 0) throw Error("invalid channels");
 	if (t <= 0 || t > 2 ** 30) throw Error("invalid capacity");
 	if (n <= 0) throw Error("invalid sample rate");
-	t = at(t);
-	let i = new SharedArrayBuffer(e * t * Float32Array.BYTES_PER_ELEMENT), a = new SharedArrayBuffer(nt * Int32Array.BYTES_PER_ELEMENT), o = new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT), s = new Int32Array(a);
-	return Atomics.store(s, N, 1), {
+	t = st(t);
+	let i = new SharedArrayBuffer(e * t * Float32Array.BYTES_PER_ELEMENT), a = new SharedArrayBuffer(it * Int32Array.BYTES_PER_ELEMENT), o = new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT), s = new Int32Array(a);
+	return Atomics.store(s, j, 1), {
 		channels: e,
 		capacity: t,
 		rate: n,
@@ -584,7 +584,7 @@ function ot(e, t, n, r = !1) {
 		buffered: r
 	};
 }
-function st(e, t) {
+function V(e, t) {
 	return (e - t | 0) > 0 ? e : t;
 }
 function H(e, t) {
@@ -612,31 +612,31 @@ var ct = class e {
 	#p = 0;
 	#m = (e) => H(e, this.capacity);
 	constructor(e, t) {
-		this.channels = e.channels, this.capacity = e.capacity, this.rate = e.rate, this.buffered = e.buffered, this.init = e, this.#s = new ze(e.rate), this.#e = new Int32Array(e.control), this.#t = new BigInt64Array(e.state), this.#n = [];
+		this.channels = e.channels, this.capacity = e.capacity, this.rate = e.rate, this.buffered = e.buffered, this.init = e, this.#s = new Ve(e.rate), this.#e = new Int32Array(e.control), this.#t = new BigInt64Array(e.state), this.#n = [];
 		for (let t = 0; t < this.channels; t++) this.#n.push(new Float32Array(e.samples, t * this.capacity * Float32Array.BYTES_PER_ELEMENT, this.capacity));
 		t !== void 0 && this.#h(t);
 	}
 	#h(e) {
 		if (e.channels !== this.channels || e.rate !== this.rate) return;
-		let t = Atomics.load(e.#e, P), n = Atomics.load(e.#t, 0);
+		let t = Atomics.load(e.#e, M), n = Atomics.load(e.#t, 0);
 		for (;;) {
 			let e = Atomics.load(this.#t, 0);
-			if (Atomics.load(this.#e, P) !== t || (V(n) - V(e) | 0) <= 0) return;
-			let r = z(B(e), V(n));
+			if (Atomics.load(this.#e, M) !== t || (z(n) - z(e) | 0) <= 0) return;
+			let r = L(R(e), z(n));
 			if (Atomics.compareExchange(this.#t, 0, e, r) === e) return;
 		}
 	}
 	#g(e) {
 		for (;;) {
 			let t = Atomics.load(this.#t, 0);
-			if ((e - V(t) | 0) <= 0) return;
-			let n = z(B(t), e);
+			if ((e - z(t) | 0) <= 0) return;
+			let n = L(R(t), e);
 			if (Atomics.compareExchange(this.#t, 0, t, n) === t) return;
 		}
 	}
 	#_(e) {
 		for (;;) {
-			let t = Atomics.load(this.#t, 0), n = z(B(t) + e | 0, V(t));
+			let t = Atomics.load(this.#t, 0), n = L(R(t) + e | 0, z(t));
 			if (Atomics.compareExchange(this.#t, 0, t, n) === t) return;
 		}
 	}
@@ -645,18 +645,18 @@ var ct = class e {
 		let n = Math.round(r.Second.fromMicro(e) * this.rate), i = t[0].length, a = 0;
 		if (!this.#r) {
 			this.#i = n;
-			let e = B(Atomics.load(this.#t, 0));
-			Atomics.add(this.#e, P, 1), Atomics.store(this.#t, 0, z(e + 2 | 0, 0)), Atomics.store(this.#e, j, 0), this.#r = !0, this.#a = 0, this.#o = 0;
+			let e = R(Atomics.load(this.#t, 0));
+			Atomics.add(this.#e, M, 1), Atomics.store(this.#t, 0, L(e + 2 | 0, 0)), Atomics.store(this.#e, k, 0), this.#r = !0, this.#a = 0, this.#o = 0;
 		}
 		n = n - this.#i | 0;
-		let o = n + i | 0, s = V(Atomics.load(this.#t, 0)), c = s - n | 0;
+		let o = n + i | 0, s = z(Atomics.load(this.#t, 0)), c = s - n | 0;
 		if (c > 0) {
 			if (c >= i) return;
 			a = c, n = n + c | 0;
 		}
 		let l = i - a;
 		(o - s | 0) > this.capacity && this.#g(o - this.capacity | 0);
-		let u = Atomics.load(this.#e, j), d = n - u | 0;
+		let u = Atomics.load(this.#e, k), d = n - u | 0;
 		if (d > 0) {
 			let e = Math.min(d, this.capacity);
 			for (let t = 0; t < this.channels; t++) {
@@ -668,46 +668,46 @@ var ct = class e {
 			let r = t[e], i = this.#n[e];
 			for (let e = 0; e < l; e++) i[H(n + e | 0, this.capacity)] = r[a + e];
 		}
-		Atomics.store(this.#e, j, st(Atomics.load(this.#e, j), o)), this.#v();
+		Atomics.store(this.#e, k, V(Atomics.load(this.#e, k), o)), this.#v();
 	}
 	#v() {
-		let e = V(Atomics.load(this.#t, 0)), t = Atomics.load(this.#e, j), n = Atomics.load(this.#e, M);
-		(t - e | 0) >= n && n > 0 && Atomics.store(this.#e, N, 0);
+		let e = z(Atomics.load(this.#t, 0)), t = Atomics.load(this.#e, k), n = Atomics.load(this.#e, A);
+		(t - e | 0) >= n && n > 0 && Atomics.store(this.#e, j, 0);
 	}
 	#y(e, t, n) {
-		let r = 1 + Atomics.load(this.#e, L) / 1e6, i = this.#p + e - t * n / r, a = Math.round(i);
-		this.#p = i - a, a !== 0 && Atomics.add(this.#e, R, a);
+		let r = 1 + Atomics.load(this.#e, F) / 1e6, i = this.#p + e - t * n / r, a = Math.round(i);
+		this.#p = i - a, a !== 0 && Atomics.add(this.#e, I, a);
 	}
 	get gained() {
-		return Atomics.load(this.#e, R);
+		return Atomics.load(this.#e, I);
 	}
 	read(e) {
 		this.#d = !1;
 		let t = this.#b(e);
-		return this.#u = this.#d || Ve(e, t, this.rate, this.#u), t;
+		return this.#u = this.#d || Ue(e, t, this.rate, this.#u), t;
 	}
 	#b(e) {
 		let t = Atomics.load(this.#t, 0);
-		if (Atomics.load(this.#e, N) === 1 || it(t)) return this.#f = 0, 0;
-		let n = Atomics.load(this.#e, F);
+		if (Atomics.load(this.#e, j) === 1 || ot(t)) return this.#f = 0, 0;
+		let n = Atomics.load(this.#e, N);
 		if (n > 0) {
-			this.#f = 0, Atomics.compareExchange(this.#e, F, n, Math.max(0, n - e[0].length));
+			this.#f = 0, Atomics.compareExchange(this.#e, N, n, Math.max(0, n - e[0].length));
 			for (let t of e) t.fill(0);
 			return this.#d = !0, e[0].length;
 		}
-		let r = V(t), i = Atomics.load(this.#e, j), a = Atomics.load(this.#e, M), o = i - r | 0;
-		if (!this.buffered && a > 0 && o > a + Ne(this.rate)) {
+		let r = z(t), i = Atomics.load(this.#e, k), a = Atomics.load(this.#e, A), o = i - r | 0;
+		if (!this.buffered && a > 0 && o > a + Fe(this.rate)) {
 			let e = i - a | 0;
 			(e - r | 0) > 0 && (r = e, this.#f = 0);
 		}
-		let s = i - r | 0, c = e[0].length, l = 1 + Atomics.load(this.#e, I) / 1e6;
-		this.#c ??= new tt(this.channels, this.rate);
+		let s = i - r | 0, c = e[0].length, l = 1 + Atomics.load(this.#e, P) / 1e6;
+		this.#c ??= new rt(this.channels, this.rate);
 		let u = this.#c;
 		if (this.#l !== r && u.reset(), u.engaged || Math.abs(l - 1) > .01) {
 			let n = this.#n, i = this.#m, a = u.process(e, l, (e, t) => n[e][i(r + t | 0)], s);
 			if (a !== void 0) {
 				this.#f = 0;
-				let n = z(B(t), r + a | 0);
+				let n = L(R(t), r + a | 0);
 				if (Atomics.compareExchange(this.#t, 0, t, n) !== t) {
 					for (let t of e) t.fill(0);
 					return u.reset(), 0;
@@ -717,10 +717,10 @@ var ct = class e {
 			u.reset();
 		}
 		if (l !== 1 || this.#f !== 0) {
-			let n = He(this.#f, l, c);
+			let n = We(this.#f, l, c);
 			if (s >= n.consumed + 3) {
-				for (let t = 0; t < this.channels; t++) Ue(this.#n[t], this.#m, r, this.#f, n.step, e[t]);
-				let i = z(B(t), r + n.consumed | 0);
+				for (let t = 0; t < this.channels; t++) Ge(this.#n[t], this.#m, r, this.#f, n.step, e[t]);
+				let i = L(R(t), r + n.consumed | 0);
 				if (Atomics.compareExchange(this.#t, 0, t, i) !== t) {
 					for (let t of e) t.fill(0);
 					return this.#f = 0, 0;
@@ -730,12 +730,12 @@ var ct = class e {
 			this.#f = 0;
 		}
 		let d = Math.min(s, e[0].length);
-		if (d <= 0) return (r - V(t) | 0) > 0 && Atomics.compareExchange(this.#t, 0, t, z(B(t), r)), 0;
+		if (d <= 0) return (r - z(t) | 0) > 0 && Atomics.compareExchange(this.#t, 0, t, L(R(t), r)), 0;
 		for (let t = 0; t < this.channels; t++) {
 			let n = this.#n[t], i = e[t];
 			for (let e = 0; e < d; e++) i[e] = n[H(r + e | 0, this.capacity)];
 		}
-		let f = z(B(t), r + d | 0);
+		let f = L(R(t), r + d | 0);
 		if (Atomics.compareExchange(this.#t, 0, t, f) !== t) {
 			for (let t = 0; t < this.channels; t++) e[t].fill(0, 0, d);
 			return 0;
@@ -743,44 +743,44 @@ var ct = class e {
 		return d;
 	}
 	setLatency(e) {
-		let t = Atomics.exchange(this.#e, M, e);
-		this.buffered && t > 0 && e > t && (Atomics.store(this.#e, N, 1), this.#_(2)), this.#v();
+		let t = Atomics.exchange(this.#e, A, e);
+		this.buffered && t > 0 && e > t && (Atomics.store(this.#e, j, 1), this.#_(2)), this.#v();
 	}
 	align(e, t, n = 1) {
 		if (!this.#r || this.stalled) return;
-		let i = Math.round(r.Second.fromMicro(e) * this.rate) - this.#i | 0, a = i - (V(Atomics.load(this.#t, 0)) - Atomics.load(this.#e, F)) | 0;
+		let i = Math.round(r.Second.fromMicro(e) * this.rate) - this.#i | 0, a = i - (z(Atomics.load(this.#t, 0)) - Atomics.load(this.#e, N)) | 0;
 		if (Math.abs(a) <= r.Second.fromMicro(t) * this.rate) {
-			Atomics.store(this.#e, L, k(n)), Atomics.store(this.#e, I, k(n * this.#s.update(a)));
+			Atomics.store(this.#e, F, D(n)), Atomics.store(this.#e, P, D(n * this.#s.update(a)));
 			return;
 		}
-		if (this.#s.reset(), Atomics.store(this.#e, I, k(n)), Atomics.store(this.#e, L, k(n)), a > 0) {
-			Atomics.store(this.#e, F, 0);
-			let e = Atomics.load(this.#e, j);
+		if (this.#s.reset(), Atomics.store(this.#e, P, D(n)), Atomics.store(this.#e, F, D(n)), a > 0) {
+			Atomics.store(this.#e, N, 0);
+			let e = Atomics.load(this.#e, k);
 			this.#g((i - e | 0) > 0 ? e : i);
 			return;
 		}
-		let o = Atomics.load(this.#e, M) + Ne(this.rate) - this.length;
-		Atomics.store(this.#e, F, Math.max(0, Math.min(-a, o)));
+		let o = Atomics.load(this.#e, A) + Fe(this.rate) - this.length;
+		Atomics.store(this.#e, N, Math.max(0, Math.min(-a, o)));
 	}
 	truncate(e) {
 		let t = Math.round(r.Second.fromMicro(e) * this.rate) - this.#i | 0;
-		if (!((Atomics.load(this.#e, j) - t | 0) <= 0)) {
+		if (!((Atomics.load(this.#e, k) - t | 0) <= 0)) {
 			for (this.#_(1);;) {
-				let e = Atomics.load(this.#e, j), n = st(t, V(Atomics.load(this.#t, 0)));
-				if ((e - n | 0) <= 0 || Atomics.compareExchange(this.#e, j, e, n) === e) break;
+				let e = Atomics.load(this.#e, k), n = V(t, z(Atomics.load(this.#t, 0)));
+				if ((e - n | 0) <= 0 || Atomics.compareExchange(this.#e, k, e, n) === e) break;
 			}
 			this.#_(1);
 		}
 	}
 	reset() {
-		this.#r = !1, Atomics.store(this.#e, N, 1), Atomics.store(this.#e, F, 0), Atomics.store(this.#e, I, 0), Atomics.store(this.#e, L, 0), this.#s.reset();
-		let e = Atomics.load(this.#e, j), t = Atomics.load(this.#t, 0);
-		Atomics.store(this.#t, 0, z(B(t), e));
+		this.#r = !1, Atomics.store(this.#e, j, 1), Atomics.store(this.#e, N, 0), Atomics.store(this.#e, P, 0), Atomics.store(this.#e, F, 0), this.#s.reset();
+		let e = Atomics.load(this.#e, k), t = Atomics.load(this.#t, 0);
+		Atomics.store(this.#t, 0, L(R(t), e));
 	}
 	resize(t) {
-		let n = ot(this.channels, t, this.rate, this.buffered), r = new e(n);
+		let n = B(this.channels, t, this.rate, this.buffered), r = new e(n);
 		r.#r = this.#r, r.#i = this.#i, r.#s = this.#s;
-		let i = Atomics.load(this.#t, 0), a = V(i), o = Atomics.load(this.#e, j), s = Atomics.load(this.#e, M), c = Atomics.load(this.#e, N), l = o - a | 0, u = Math.max(0, Math.min(l, r.capacity)), d = o - u | 0, f = +(u < r.capacity && u < this.capacity);
+		let i = Atomics.load(this.#t, 0), a = z(i), o = Atomics.load(this.#e, k), s = Atomics.load(this.#e, A), c = Atomics.load(this.#e, j), l = o - a | 0, u = Math.max(0, Math.min(l, r.capacity)), d = o - u | 0, f = +(u < r.capacity && u < this.capacity);
 		for (let e = 0; e < this.channels; e++) {
 			let t = this.#n[e], n = r.#n[e];
 			for (let e = -f; e < u; e++) {
@@ -788,13 +788,13 @@ var ct = class e {
 				n[H(i, r.capacity)] = t[H(i, this.capacity)];
 			}
 		}
-		return Atomics.store(r.#e, P, Atomics.load(this.#e, P)), Atomics.store(r.#t, 0, z(B(i), d)), Atomics.store(r.#e, j, o), Atomics.store(r.#e, M, s), Atomics.store(r.#e, N, c), Atomics.store(r.#e, F, Atomics.load(this.#e, F)), Atomics.store(r.#e, I, Atomics.load(this.#e, I)), Atomics.store(r.#e, L, Atomics.load(this.#e, L)), Atomics.store(r.#e, R, Atomics.load(this.#e, R)), r.#a = this.#x(a) + (d - a | 0), r.#o = d, r;
+		return Atomics.store(r.#e, M, Atomics.load(this.#e, M)), Atomics.store(r.#t, 0, L(R(i), d)), Atomics.store(r.#e, k, o), Atomics.store(r.#e, A, s), Atomics.store(r.#e, j, c), Atomics.store(r.#e, N, Atomics.load(this.#e, N)), Atomics.store(r.#e, P, Atomics.load(this.#e, P)), Atomics.store(r.#e, F, Atomics.load(this.#e, F)), Atomics.store(r.#e, I, Atomics.load(this.#e, I)), r.#a = this.#x(a) + (d - a | 0), r.#o = d, r;
 	}
 	#x(e) {
 		return this.#a += e - this.#o | 0, this.#o = e, this.#a;
 	}
 	#S() {
-		return this.#x(V(Atomics.load(this.#t, 0)));
+		return this.#x(z(Atomics.load(this.#t, 0)));
 	}
 	get timestamp() {
 		return r.Micro.fromSecond((this.#i + this.#S()) / this.rate);
@@ -803,10 +803,10 @@ var ct = class e {
 		return this.#r;
 	}
 	get stalled() {
-		return Atomics.load(this.#e, N) === 1;
+		return Atomics.load(this.#e, j) === 1;
 	}
 	get length() {
-		return Atomics.load(this.#e, j) - V(Atomics.load(this.#t, 0)) | 0;
+		return Atomics.load(this.#e, k) - z(Atomics.load(this.#t, 0)) | 0;
 	}
 }, lt = class {
 	#e;
@@ -882,9 +882,9 @@ var pt = class {
 	#a = new i();
 	constructor(e, t, n, r, i) {
 		this.#e = e, this.channels = t, this.rate = n;
-		let a = i ? 0 : Math.ceil(n * E * 1.5 / 1e3), o = Math.max(n, r * 2) + a;
+		let a = i ? 0 : Math.ceil(n * T * 1.5 / 1e3), o = Math.max(n, r * 2) + a;
 		this.#i = new lt(i, U(r, n));
-		let s = ot(t, o, n, i);
+		let s = B(t, o, n, i);
 		this.#t = new ct(s), this.#t.setLatency(r);
 		let c = {
 			type: "init-shared",
@@ -1168,7 +1168,7 @@ function Rt(e) {
 		count: a
 	} : void 0;
 }
-var zt = 2e3, Bt = 3e4, Vt = 250, Ht = 1e3, Ut = r.Milli(10), W = class {
+var zt = 2e3, Bt = typeof navigator < "u" && (navigator.userAgentData?.platform === "Windows" || /Windows/.test(navigator.userAgent)), W = 3e4, Vt = 250, Ht = 1e3, Ut = r.Milli(10), G = class {
 	in;
 	source;
 	sync;
@@ -1240,7 +1240,7 @@ var zt = 2e3, Bt = 3e4, Vt = 250, Ht = 1e3, Ut = r.Milli(10), W = class {
 		let n = e.get(this.#r) ?? t.sampleRate, i = t.numberOfChannels;
 		e.set(this.#e.sampleRate, n);
 		let a = new AudioContext({
-			latencyHint: .1,
+			latencyHint: Bt ? .1 : "interactive",
 			sampleRate: n
 		});
 		e.set(this.#e.context, a), e.cleanup(() => a.close()), e.spawn(async () => {
@@ -1251,7 +1251,7 @@ var zt = 2e3, Bt = 3e4, Vt = 250, Ht = 1e3, Ut = r.Milli(10), W = class {
 				outputChannelCount: [i]
 			});
 			e.cleanup(() => t.disconnect());
-			let o = this.sync.out.delay.peek(), s = Pe(n, o), c = this.sync.out.buffered.peek(), l = ft(t, i, n, s, c);
+			let o = this.sync.out.delay.peek(), s = Ie(n, o), c = this.sync.out.buffered.peek(), l = ft(t, i, n, s, c);
 			this.#n = l, e.cleanup(() => {
 				l.close(), this.#n = void 0;
 			}), e.run((e) => {
@@ -1276,7 +1276,7 @@ var zt = 2e3, Bt = 3e4, Vt = 250, Ht = 1e3, Ut = r.Milli(10), W = class {
 		let t = this.#n;
 		if (!t) return;
 		let n = r.Milli.sub(e.get(this.#u) ?? r.Milli.zero, e.get(this.sync.out.presentation)), i = r.Milli.add(e.get(this.sync.out.delay), e.get(this.sync.out.debt));
-		t.setLatency(Pe(t.rate, r.Milli.sub(i, n)));
+		t.setLatency(Ie(t.rate, r.Milli.sub(i, n)));
 	}
 	#y(e) {
 		let t = e.get(this.#e.context);
@@ -1314,7 +1314,7 @@ var zt = 2e3, Bt = 3e4, Vt = 250, Ht = 1e3, Ut = r.Milli(10), W = class {
 				return r.Micro.fromMilli(r.Milli.add(e, r.Milli(t * this.sync.out.rate.peek())));
 			}, d = u();
 			if (d === void 0) return;
-			let f = this.sync.out.rate.peek(), p = Math.abs(f - 1) > .01 ? Bt * 2 : Bt;
+			let f = this.sync.out.rate.peek(), p = Math.abs(f - 1) > .01 ? W * 2 : W;
 			s && d - o.timestamp > p && (this.sync.owe(r.Milli.fromMicro(d - o.timestamp)), d = u(), d === void 0) || e.align(d, p, o.at, this.sync.out.rate.peek());
 		};
 		e.interval(s, Vt), e.cleanup(this.sync.out.rate.changed(s));
@@ -1562,7 +1562,7 @@ async function Wt(e) {
 }
 //#endregion
 //#region src/audio/emitter.ts
-var Gt = .001, G = .2, Kt = class {
+var Gt = .001, K = .2, Kt = class {
 	source;
 	in;
 	#e = { enabled: new a(!1) };
@@ -1589,7 +1589,7 @@ var Gt = .001, G = .2, Kt = class {
 			if (!t) return;
 			e.cleanup(() => t.gain.cancelScheduledValues(t.context.currentTime));
 			let n = e.get(this.in.volume);
-			n < Gt ? (t.gain.exponentialRampToValueAtTime(Gt, t.context.currentTime + G), t.gain.setValueAtTime(0, t.context.currentTime + G + .01)) : t.gain.exponentialRampToValueAtTime(n, t.context.currentTime + G);
+			n < Gt ? (t.gain.exponentialRampToValueAtTime(Gt, t.context.currentTime + K), t.gain.setValueAtTime(0, t.context.currentTime + K + .01)) : t.gain.exponentialRampToValueAtTime(n, t.context.currentTime + K);
 		});
 	}
 	close() {
@@ -1750,7 +1750,7 @@ function tn(e) {
 }
 //#endregion
 //#region src/broadcast.ts
-function K(e, t) {
+function q(e, t) {
 	return Object.fromEntries(Object.entries(e).filter(([, e]) => t(e.broadcast)));
 }
 function nn(e, t) {
@@ -1758,23 +1758,23 @@ function nn(e, t) {
 		...e,
 		video: e.video ? {
 			...e.video,
-			renditions: K(e.video.renditions, t)
+			renditions: q(e.video.renditions, t)
 		} : void 0,
 		audio: e.audio ? {
 			...e.audio,
-			renditions: K(e.audio.renditions, t)
+			renditions: q(e.audio.renditions, t)
 		} : void 0,
 		text: e.text ? {
 			...e.text,
-			renditions: K(e.text.renditions, t)
+			renditions: q(e.text.renditions, t)
 		} : void 0,
 		json: e.json ? {
 			...e.json,
-			tracks: K(e.json.tracks, t)
+			tracks: q(e.json.tracks, t)
 		} : void 0,
 		binary: e.binary ? {
 			...e.binary,
-			tracks: K(e.binary.tracks, t)
+			tracks: q(e.binary.tracks, t)
 		} : void 0
 	};
 }
@@ -1933,10 +1933,10 @@ var rn = [
 		this.#a.close();
 	}
 }, on = ":where([part=captions]){--overlay-padding:1%;--cue-color:white;--cue-bg-color:#000c;--cue-font-size:calc(var(--overlay-height) / 100 * 5);--cue-line-height:calc(var(--cue-font-size) * 1.2);--cue-padding-x:calc(var(--cue-font-size) * .6);--cue-padding-y:calc(var(--cue-font-size) * .4);z-index:1;contain:content;margin:var(--overlay-padding);font-size:var(--cue-font-size);box-sizing:border-box;pointer-events:none;user-select:none;word-spacing:normal;word-break:break-word;font-family:sans-serif;position:absolute;inset:0}:where([part=captions]>[part=cue-display]){contain:content;top:var(--cue-top);left:var(--cue-left);right:var(--cue-right);bottom:var(--cue-bottom);width:var(--cue-width,auto);height:var(--cue-height,auto);box-sizing:border-box;transform:var(--cue-transform);text-align:var(--cue-text-align);writing-mode:var(--cue-writing-mode,unset);white-space:pre-line;direction:ltr;unicode-bidi:plaintext;min-width:min-content;min-height:min-content;position:absolute;overflow:visible}:where([data-dir=rtl] [part=cue-display]){direction:rtl}:where([part=captions] [part=cue]){padding:var(--cue-padding-y) var(--cue-padding-x);line-height:var(--cue-line-height);background-color:var(--cue-bg-color);box-sizing:border-box;color:var(--cue-color);box-shadow:var(--cue-box-shadow);white-space:var(--cue-white-space,pre-wrap);outline:var(--cue-outline);text-shadow:var(--cue-text-shadow);display:inline-block}:where([part=captions] [part=cue-display][data-vertical] [part=cue]){padding:var(--cue-padding-x) var(--cue-padding-y)}\n:where([part=captions] [part=region]){width:var(--region-width);height:var(--region-height);min-height:0;max-height:var(--region-height);writing-mode:horizontal-tb;top:calc(var(--region-top,var(--overlay-height) * var(--region-viewport-anchor-y) / 100 - var(--region-height) * var(--region-anchor-y) / 100));left:var(--region-left,calc(calc(var(--region-viewport-anchor-x) * 1%) - calc(var(--region-width) * var(--region-anchor-x) / 100)));right:var(--region-right);bottom:var(--region-bottom);overflow-wrap:break-word;box-sizing:border-box;flex-flow:column;justify-content:flex-start;display:inline-flex;position:absolute;overflow:hidden}:where([part=captions] [part=region][data-scroll=up]){justify-content:end}:where([part=captions] [part=region][data-active][data-scroll=up]){transition:top .433s}:where([part=captions] [part=region]>[part=cue-display]){width:auto;left:var(--cue-offset);height:var(--cue-height,auto);text-align:var(--cue-text-align);unicode-bidi:plaintext;margin-top:1px;position:relative}:where([part=captions] [part=region] [part=cue]){padding:calc(var(--cue-padding-y) / 2) var(--cue-padding-x);border-radius:0;position:relative}", sn = r.Milli(3e4), cn = r.Milli(3e4), ln = r.Milli(1e3);
-function q(e) {
+function J(e) {
 	return e.replaceAll("&", "&amp;amp;").replaceAll("<", "&amp;lt;").replaceAll(">", "&amp;gt;").replaceAll("\"", "&amp;quot;");
 }
-function J(e, t) {
+function Y(e, t) {
 	let n = e.length;
 	for (; n > 0 && e[n - 1].startTime > t.startTime;) n--;
 	e.splice(n, 0, t);
@@ -2055,8 +2055,8 @@ var pn = class {
 				fn(n, i);
 				return;
 			}
-			let e = new h(i, i + cn / 1e3, q(r));
-			J(n.cues, e), dn(n, e);
+			let e = new h(i, i + cn / 1e3, J(r));
+			Y(n.cues, e), dn(n, e);
 			return;
 		}
 		if (r.length === 0) return;
@@ -2070,7 +2070,7 @@ var pn = class {
 		let o = a.cues.at(0);
 		!this.#t && o && Math.abs(o.startTime - i) > ln / 1e3 && (this.#t = !0, console.warn(`captions: cue timing is ${(o.startTime - i).toFixed(3)}s off its frame timestamp; the payload must carry absolute times on the media clock`));
 		for (let e of a.regions) n.regions.set(e.id, e);
-		for (let e of a.cues) e.text = q(e.text), J(n.cues, e);
+		for (let e of a.cues) e.text = J(e.text), Y(n.cues, e);
 	}
 	close() {
 		this.#e.close();
@@ -2111,7 +2111,7 @@ var gn = class {
 		this.#t.close();
 	}
 }, _n = Symbol("supportCacheKey"), vn = 221184e3;
-function Y(e) {
+function X(e) {
 	return {
 		broadcast: e.broadcast,
 		decoder: {
@@ -2128,7 +2128,7 @@ function yn(e) {
 	return !e.codedWidth || !e.codedHeight || e.codedWidth * e.codedHeight * (e.framerate ?? 60) <= vn;
 }
 function bn(e) {
-	return JSON.stringify(Y(e).decoder);
+	return JSON.stringify(X(e).decoder);
 }
 //#endregion
 //#region src/video/playhead.ts
@@ -2145,12 +2145,12 @@ function wn(e) {
 }
 //#endregion
 //#region src/video/presentation.ts
-function X(e = 0) {
+function Tn(e = 0) {
 	let t = (e % 360 + 360) % 360;
 	return Math.round(t / 90) % 4 * 90;
 }
-function Tn(e, t = 0) {
-	let n = X(t);
+function En(e, t = 0) {
+	let n = Tn(t);
 	return n === 90 || n === 270 ? {
 		width: e.height,
 		height: e.width
@@ -2162,7 +2162,7 @@ function Tn(e, t = 0) {
 function Z(e) {
 	return Object.is(e, -0) ? 0 : e;
 }
-function En(e, t) {
+function Dn(e, t) {
 	let [n, r, i, a, o, s] = e;
 	return [
 		Z(-n),
@@ -2173,8 +2173,8 @@ function En(e, t) {
 		Z(s)
 	];
 }
-function Dn(e, t) {
-	let n = X(t?.rotation), r = Tn(e, n), i;
+function On(e, t) {
+	let n = Tn(t?.rotation), r = En(e, n), i;
 	switch (n) {
 		case 90:
 			i = [
@@ -2215,14 +2215,14 @@ function Dn(e, t) {
 			0
 		];
 	}
-	return t?.flip && (i = En(i, e.width)), {
+	return t?.flip && (i = Dn(i, e.width)), {
 		matrix: i,
 		source: r
 	};
 }
 //#endregion
 //#region src/video/decoder.ts
-var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), Mn = r.Milli(150), Nn = r.Milli(1e3), Pn = r.Milli(1e4), Q = class {
+var kn = r.Milli(500), An = r.Milli(3e3), jn = r.Milli(1e3), Mn = r.Milli(1e3), Nn = r.Milli(150), Pn = r.Milli(1e3), Fn = r.Milli(1e4), Q = class {
 	in;
 	source;
 	sync;
@@ -2249,7 +2249,7 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 	constructor(e) {
 		this.in = { enabled: o(e?.enabled ?? !0) }, this.source = e.source, this.sync = e.sync, this.#i.cleanup(this.sync.register(this.out.jitter)), this.#r = this.#i.computed((e) => {
 			let t = e.get(this.source.out.config);
-			return t ? Y(t) : void 0;
+			return t ? X(t) : void 0;
 		}), this.#i.run(this.#o.bind(this)), this.#i.run(this.#s.bind(this)), this.#i.run(this.#c.bind(this)), this.#i.run(this.#l.bind(this)), this.#i.run(this.#u.bind(this));
 	}
 	#o(e) {
@@ -2279,7 +2279,7 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 			this.#t.set(void 0), this.#a(), this.#e.buffered.set([]);
 			return;
 		}
-		let s = new Fn({
+		let s = new In({
 			sync: this.sync,
 			broadcast: o,
 			track: i,
@@ -2293,7 +2293,7 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 			catalog: r.out.catalog
 		}), e.cleanup(() => s?.close()), e.interval(() => {
 			s && this.#t.peek() && s.skipBacklog();
-		}, kn), e.run((e) => {
+		}, An), e.run((e) => {
 			if (!s) return;
 			let t = e.get(this.#t);
 			if (t && !e.get(this.#e.stalled)) {
@@ -2329,7 +2329,7 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 			return;
 		}
 		let r = e.get(this.#e.frame);
-		r && e.set(this.#e.display, Tn({
+		r && e.set(this.#e.display, En({
 			width: r.displayWidth,
 			height: r.displayHeight
 		}, t.rotation));
@@ -2342,14 +2342,14 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 			}
 			this.#e.stalled.set(!1), e.timer(() => {
 				this.#e.stalled.set(!0);
-			}, On);
+			}, kn);
 		}
 	}
 	close() {
 		this.#a(), this.#i.close();
 	}
-	static supported = In;
-}, Fn = class {
+	static supported = Ln;
+}, In = class {
 	sync;
 	broadcast;
 	track;
@@ -2505,15 +2505,15 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 		let t = this.sync.now();
 		if (t === void 0 || this.#r !== void 0 || this.#s === void 0 || e < this.#s) return !1;
 		let n = r.Milli.sub(t, e);
-		if (n < An) return this.#o = void 0, !1;
+		if (n < jn) return this.#o = void 0, !1;
 		let i = r.Milli.now();
 		if (!this.#o) return this.#o = {
 			at: i,
 			lag: n
 		}, !1;
-		if (i - this.#o.at < jn) return !1;
+		if (i - this.#o.at < Mn) return !1;
 		let a = this.#o.lag - n;
-		return this.#o = a > jn / 2 ? {
+		return this.#o = a > Mn / 2 ? {
 			at: i,
 			lag: n
 		} : void 0, this.#o === void 0;
@@ -2522,14 +2522,14 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 		let t = this.sync.now();
 		if (t === void 0 || this.#r !== void 0 || this.#s === void 0 || e < this.#s) return !1;
 		let n = r.Milli.sub(t, e), i = r.Milli.now();
-		if (n < Mn || i - this.#l < Pn) return this.#c = void 0, !1;
+		if (n < Nn || i - this.#l < Fn) return this.#c = void 0, !1;
 		if (!this.#c) return this.#c = {
 			at: i,
 			lag: n
 		}, !1;
-		if (i - this.#c.at < Nn) return !1;
+		if (i - this.#c.at < Pn) return !1;
 		let a = (this.#c.lag - n) / (i - this.#c.at);
-		return this.#c = void 0, a * 2 * Nn >= n ? !1 : (this.#l = i, !0);
+		return this.#c = void 0, a * 2 * Pn >= n ? !1 : (this.#l = i, !0);
 	}
 	#g(e, t) {
 		this.#s === void 0 && this.#n !== void 0 && e !== this.#n && (this.#s = t), this.#n = e;
@@ -2576,7 +2576,7 @@ var On = r.Milli(500), kn = r.Milli(3e3), An = r.Milli(1e3), jn = r.Milli(1e3), 
 		});
 	}
 };
-async function In(e) {
+async function Ln(e) {
 	if (!c.containerSupported(e.container)) {
 		let t = e.container.kind === "unknown" ? e.container.raw.kind : e.container.kind;
 		return console.warn(`video: ignoring rendition with unknown container: ${t}`), !1;
@@ -2593,7 +2593,7 @@ async function In(e) {
 		description: t,
 		displayAspectWidth: e.displayAspectWidth,
 		displayAspectHeight: e.displayAspectHeight,
-		optimizeForLatency: Y(e).decoder.optimizeForLatency
+		optimizeForLatency: X(e).decoder.optimizeForLatency
 	});
 	if (n) return !0;
 	if (e.codec.startsWith("avc3.")) {
@@ -2603,15 +2603,15 @@ async function In(e) {
 			description: t,
 			displayAspectWidth: e.displayAspectWidth,
 			displayAspectHeight: e.displayAspectHeight,
-			optimizeForLatency: Y(e).decoder.optimizeForLatency
+			optimizeForLatency: X(e).decoder.optimizeForLatency
 		})).supported) return e.codec = n, !0;
 	}
 	return !1;
 }
-Object.assign(In, { [_n]: bn });
+Object.assign(Ln, { [_n]: bn });
 //#endregion
 //#region src/video/render-worker.ts?worklet
-var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), Rn = URL.createObjectURL(Ln), zn = /* @__PURE__ */ new WeakMap(), Bn = new FinalizationRegistry((e) => e.terminate()), $ = class e {
+var Rn = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), zn = URL.createObjectURL(Rn), Bn = /* @__PURE__ */ new WeakMap(), Vn = new FinalizationRegistry((e) => e.terminate()), $ = class e {
 	#e;
 	#t = !1;
 	#n = !1;
@@ -2621,7 +2621,7 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 	#o;
 	#s;
 	constructor(e) {
-		this.#e = new Worker(Rn, { type: "module" });
+		this.#e = new Worker(zn, { type: "module" });
 		let t = e.transferControlToOffscreen();
 		this.#e.onerror = (e) => {
 			console.error("moq-watch: render worker failed", e.message), this.#n = !0, this.#t = !1, this.#r?.frame.close(), this.#r = void 0;
@@ -2632,14 +2632,14 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		}, this.#c({
 			type: "init",
 			canvas: t
-		}, [t]), Bn.register(e, this.#e);
+		}, [t]), Vn.register(e, this.#e);
 	}
 	static for(t) {
-		let n = zn.get(t);
+		let n = Bn.get(t);
 		if (n) return n;
 		if (!(typeof Worker > "u" || typeof t.transferControlToOffscreen != "function")) try {
 			let n = new e(t);
-			return zn.set(t, n), n;
+			return Bn.set(t, n), n;
 		} catch (e) {
 			console.warn("moq-watch: rendering on the main thread", e);
 			return;
@@ -2685,7 +2685,7 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 	#c(e, t = []) {
 		this.#e.postMessage(e, t);
 	}
-}, Vn = 16, Hn = 60, Un = 10, Wn = 2, Gn = .01, Kn = class {
+}, Hn = 16, Un = 60, Wn = 10, Gn = 2, Kn = .01, qn = class {
 	decoder;
 	in;
 	#e = {
@@ -2716,11 +2716,11 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		}), this.#s.run(this.#d.bind(this)), this.#s.run(this.#u.bind(this)), this.#s.run(this.#f.bind(this)), this.#s.run(this.#l.bind(this));
 	}
 	#c(e) {
-		if (this.#i.push(e), this.#i.length < Hn) return;
+		if (this.#i.push(e), this.#i.length < Un) return;
 		let t = this.#i.sort((e, t) => e - t)[this.#i.length >> 1];
 		this.#i = [];
-		let n = r.Milli(Math.round(t + Vn)), i = this.#a.peek();
-		(i === void 0 || Math.abs(n - i) >= Un) && this.#a.set(n);
+		let n = r.Milli(Math.round(t + Hn)), i = this.#a.peek();
+		(i === void 0 || Math.abs(n - i) >= Wn) && this.#a.set(n);
 	}
 	#l(e) {
 		let t = e.getAll([this.#t, this.decoder.out.display]);
@@ -2774,11 +2774,11 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		}, o;
 		try {
 			o = new IntersectionObserver(a, {
-				threshold: Gn,
+				threshold: Kn,
 				rootMargin: t
 			});
 		} catch {
-			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: Gn });
+			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: Kn });
 		}
 		i(), e.event(document, "visibilitychange", i), o.observe(n), e.cleanup(() => o.disconnect()), e.cleanup(() => this.#e.visible.set(!1));
 	}
@@ -2790,7 +2790,7 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		else if (n !== this.#r) for (this.#n.push({
 			frame: n.clone(),
 			due: performance.now()
-		}); this.#n.length > Wn;) this.#n.shift()?.frame.close();
+		}); this.#n.length > Gn;) this.#n.shift()?.frame.close();
 		this.#r = n;
 		let a, o = () => {
 			if (a = void 0, !n) {
@@ -2826,7 +2826,7 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 		}
 		if (e.save(), e.fillStyle = "#000", e.fillRect(0, 0, e.canvas.width, e.canvas.height), !n?.rotation) n?.flip && (e.scale(-1, 1), e.translate(-e.canvas.width, 0)), e.drawImage(t, 0, 0, e.canvas.width, e.canvas.height);
 		else {
-			let r = Dn(e.canvas, n);
+			let r = On(e.canvas, n);
 			e.setTransform(...r.matrix), e.drawImage(t, 0, 0, r.source.width, r.source.height);
 		}
 		e.restore(), r !== void 0 && this.#c(performance.now() - r);
@@ -2839,7 +2839,7 @@ var Ln = new Blob(["//#region src/video/backing.ts\n/**\n* The canvas size to pa
 };
 //#endregion
 //#region src/video/source.ts
-function qn(e) {
+function Jn(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) if (a.codedWidth && a.codedHeight) {
@@ -2855,7 +2855,7 @@ function qn(e) {
 		return n.sort((e, t) => t.size - e.size), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.size - t.size), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function Jn(e, t) {
+function Yn(e, t) {
 	return (n) => {
 		let r = [], i = [];
 		for (let [a, o] of n) {
@@ -2872,7 +2872,7 @@ function Jn(e, t) {
 		return r.sort((e, t) => t.size - e.size), r.length > 0 ? r.map((e) => e.name) : i.length > 0 ? (i.sort((e, t) => e.size - t.size), [i[0].name]) : n.map(([e]) => e);
 	};
 }
-function Yn(e) {
+function Xn(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) a.bitrate != null && a.bitrate <= e ? n.push({
@@ -2885,7 +2885,7 @@ function Yn(e) {
 		return n.sort((e, t) => t.bitrate - e.bitrate), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.bitrate - t.bitrate), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function Xn(e) {
+function Zn(e) {
 	let t = e[0];
 	for (let n of e) {
 		let [, e] = n, [, r] = t, i = (e.codedWidth ?? 0) * (e.codedHeight ?? 0), a = (r.codedWidth ?? 0) * (r.codedHeight ?? 0);
@@ -2897,15 +2897,15 @@ function Xn(e) {
 	}
 	return t[0];
 }
-function Zn(e) {
+function Qn(e) {
 	let t = Object.entries(e).filter(([, e]) => !e.stalled);
 	if (t.length > 0) return Object.fromEntries(t);
 	let n = Object.entries(e);
 	if (n.length === 0) return {};
-	let r = Yn(0)(n), i = r.length === 1 ? r[0] : Jn(0, 0)(n)[0];
+	let r = Xn(0)(n), i = r.length === 1 ? r[0] : Yn(0, 0)(n)[0];
 	return { [i]: e[i] };
 }
-var Qn = class {
+var $n = class {
 	in;
 	#e = {
 		catalog: new a(void 0),
@@ -2974,7 +2974,7 @@ var Qn = class {
 			e.set(this.#e.track, n.name), e.set(this.#e.config, r);
 			return;
 		}
-		let r = Zn(t);
+		let r = Qn(t);
 		if (Object.keys(r).length === 0) return;
 		let i = n;
 		if (!n?.bitrate) {
@@ -2997,7 +2997,7 @@ var Qn = class {
 		if (n.length === 0) return;
 		if (n.length === 1) return n[0][0];
 		let r = [];
-		if (t?.pixels != null && r.push(qn(t.pixels)), (t?.width != null || t?.height != null) && r.push(Jn(t.width, t.height)), t?.bitrate != null && r.push(Yn(t.bitrate)), r.length === 0) return Xn(n);
+		if (t?.pixels != null && r.push(Jn(t.pixels)), (t?.width != null || t?.height != null) && r.push(Yn(t.width, t.height)), t?.bitrate != null && r.push(Xn(t.bitrate)), r.length === 0) return Zn(n);
 		let i = r.map((e) => e(n)), a = i.map((e) => new Set(e));
 		for (let e of i[0]) if (a.every((t) => t.has(e))) return e;
 		console.warn("conflicting rendition filters, no rendition satisfies all criteria");
@@ -3005,7 +3005,7 @@ var Qn = class {
 	close() {
 		this.#t.close();
 	}
-}, $n = class {
+}, er = class {
 	in;
 	broadcast;
 	sync;
@@ -3039,21 +3039,21 @@ var Qn = class {
 			target: o(e.target),
 			captions: o(e.captions)
 		}), this.broadcast = new an(this.in), this.#r.cleanup(() => this.broadcast.close());
-		let t = new Qn({
+		let t = new $n({
 			broadcast: this.broadcast,
 			target: this.in.target,
 			supported: Q.supported,
 			probe: this.in.probe
 		}), i = new qt({
 			broadcast: this.broadcast,
-			supported: W.supported
+			supported: G.supported
 		});
 		this.#r.cleanup(() => {
 			t.close(), i.close();
 		}), this.text = new gn({
 			broadcast: this.broadcast,
 			target: this.in.captions
-		}), this.#r.cleanup(() => this.text.close()), this.sync = new je({
+		}), this.#r.cleanup(() => this.text.close()), this.sync = new Ne({
 			delay: this.in.delay,
 			buffer: this.in.buffer,
 			probe: this.in.probe
@@ -3061,7 +3061,7 @@ var Qn = class {
 			source: t,
 			sync: this.sync,
 			enabled: this.#e
-		}), this.audio = new W({
+		}), this.audio = new G({
 			source: i,
 			sync: this.sync,
 			enabled: this.#t
@@ -3072,7 +3072,7 @@ var Qn = class {
 			volume: this.in.volume,
 			muted: this.in.muted,
 			paused: this.in.paused
-		}), this.renderer = new Kn({
+		}), this.renderer = new qn({
 			decoder: this.video,
 			canvas: this.in.canvas,
 			visible: this.in.visible
@@ -3104,6 +3104,6 @@ var Qn = class {
 	}
 };
 //#endregion
-export { W as _, gn as a, je as b, fn as c, dn as d, q as f, Kt as g, qt as h, Q as i, J as l, rn as m, Qn as n, hn as o, an as p, Kn as r, pn as s, $n as t, un as u, E as v, be as y };
+export { G as _, gn as a, Ne as b, fn as c, dn as d, J as f, Kt as g, qt as h, Q as i, Y as l, rn as m, $n as n, hn as o, an as p, qn as r, pn as s, er as t, un as u, T as v, xe as y };
 
-//# sourceMappingURL=player-CbFhrAm4.js.map
+//# sourceMappingURL=player-BVtWm6U7.js.map
