@@ -1306,21 +1306,20 @@ function Gt(e) {
 		count: a
 	} : void 0;
 }
-var Kt = 2e3, U = globalThis.performance, qt = 5e-4, Jt = 1e3, Yt = typeof navigator < "u" && /Firefox\//.test(navigator.userAgent), Xt = typeof navigator < "u" && (navigator.userAgentData?.platform === "Windows" || /Windows/.test(navigator.userAgent)), W;
+var Kt = 2e3, U = globalThis.performance, qt = 5e-4, Jt = .03, Yt = 1e3, Xt = typeof navigator < "u" && /Firefox\//.test(navigator.userAgent), W;
 function Zt(e) {
 	let t = typeof location > "u" ? null : new URLSearchParams(location.search).get("buffer");
 	if (t === "interactive" || t === "balanced" || t === "playback") return t;
 	let n = Number(t);
 	if (t && Number.isFinite(n) && n > 0) return n / 1e3;
-	if (!Xt) return "interactive";
 	if (W === void 0) {
 		let t = new AudioContext({
 			latencyHint: "interactive",
 			sampleRate: e
 		});
-		W = t.baseLatency, t.close();
+		W = t.baseLatency || 0, t.close();
 	}
-	return Math.max(W * 2, .02) + qt;
+	return Math.max(W * 2 + qt, Jt);
 }
 var Qt = 3e4, $t = 250, en = 1e3, tn = r.Milli(10), G = class {
 	in;
@@ -1483,8 +1482,8 @@ var Qt = 3e4, $t = 250, en = 1e3, tn = r.Milli(10), G = class {
 	#x(e) {
 		let t = e.getOutputTimestamp?.();
 		if (t?.performanceTime && t.contextTime !== void 0) {
-			let n = t.performanceTime + (Yt ? (e.outputLatency || 0) * 1e3 : 0), r = U.now() - n;
-			return Math.abs(r) > Jt ? void 0 : t.contextTime + Math.max(0, r) / 1e3;
+			let n = t.performanceTime + (Xt ? (e.outputLatency || 0) * 1e3 : 0), r = U.now() - n;
+			return Math.abs(r) > Yt ? void 0 : t.contextTime + Math.max(0, r) / 1e3;
 		}
 		return e.currentTime - (this.#u.peek() ?? 0) / 1e3;
 	}
@@ -3279,4 +3278,4 @@ var pr = class {
 //#endregion
 export { G as _, On as a, Fe as b, wn as c, Cn as d, J as f, an as g, on as h, Q as i, Y as l, gn as m, pr as n, Dn as o, _n as p, sr as r, Tn as s, mr as t, Sn as u, T as v, xe as y };
 
-//# sourceMappingURL=player-B7r0hmcq.js.map
+//# sourceMappingURL=player-Ccv9mHUI.js.map
