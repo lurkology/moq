@@ -93,16 +93,16 @@ const WINDOWS =
 	((navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform === "Windows" ||
 		/Windows/.test(navigator.userAgent));
 
-// Some Windows outputs break up at the 10 ms device buffer "interactive" gets, and at 20 ms, though Chrome counts no
-// underrun, and play cleanly from 40 ms; 50 leaves a step of margin. Elsewhere "interactive" plays cleanly, and a deep
-// buffer adds far more latency than it asks for (PipeWire).
+// Some Windows outputs break up at two 10 ms device periods or fewer ("interactive" gets one), though Chrome counts no
+// underrun, and play cleanly from three: Chrome rounds a hint up to whole periods, so anything past 20 ms gets 30.
+// Elsewhere "interactive" plays cleanly, and a deep buffer adds far more latency than it asks for (PipeWire).
 // `?buffer=` on the page (a hint's name, or milliseconds) overrides it, to try others on a listener's own output.
 function latencyHint(): AudioContextLatencyCategory | number {
 	const asked = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("buffer");
 	if (asked === "interactive" || asked === "balanced" || asked === "playback") return asked;
 	const ms = Number(asked);
 	if (asked && Number.isFinite(ms) && ms > 0) return ms / 1000;
-	return WINDOWS ? 0.05 : "interactive";
+	return WINDOWS ? 0.03 : "interactive";
 }
 
 // How far the playhead may sit from the clock before it skips or holds to meet it. Every such correction is heard;
