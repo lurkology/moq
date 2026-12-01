@@ -83,8 +83,10 @@ const CONTIGUOUS = 2000 as Time.Micro;
 
 const performance = globalThis.performance;
 
-// The most a device callback lets an output timestamp trail now, in ms (see `#heard`).
-const OUTPUT_SINCE = 30;
+// An output timestamp further than this from now, in ms, either way, isn't one to map the speaker by (see `#speaker`).
+const OUTPUT_STALE = 1000;
+// Firefox's output timestamps are the output latency early (see `#speaker`).
+const FIREFOX = typeof navigator !== "undefined" && /Firefox\//.test(navigator.userAgent);
 
 const WINDOWS =
 	typeof navigator !== "undefined" &&
@@ -456,13 +458,12 @@ export class Decoder {
 			const moving = last !== undefined && head.timestamp > last;
 			last = head.timestamp;
 
+			// An output that can't say what it is playing leaves the playhead where it is.
 			const heard = this.#heard(context, head);
-			// The clock runs at `rate`, so the wall time until then covers that much more media.
+			if (heard === undefined) return;
 			const target = () => {
-				const now = this.sync.goal();
-				if (now === undefined) return undefined;
-				const ahead = heard - performance.now() - this.sync.out.presentation.peek();
-				return Time.Micro.fromMilli(Time.Milli.add(now, Time.Milli(ahead * this.sync.out.rate.peek())));
+				const goal = this.sync.goalIn(heard - performance.now() - this.sync.out.presentation.peek());
+				return goal === undefined ? undefined : Time.Micro.fromMilli(goal);
 			};
 			let at = target();
 			if (at === undefined) return;
@@ -486,10 +487,11 @@ export class Decoder {
 			this.sync.registerMaster(() => {
 				const ring = this.#ring;
 				if (!ring || context.state !== "running") return undefined;
-				const heard = ring.rendered(this.#speaker(context));
+				const speaker = this.#speaker(context);
+				const heard = speaker === undefined ? undefined : ring.rendered(speaker);
 				if (heard === undefined) return undefined;
 				// A frame takes the presentation latency to reach the screen, while what's heard moves on.
-				const ahead = this.sync.out.presentation.peek() * this.sync.out.rate.peek();
+				const ahead = this.sync.out.presentation.peek() * this.sync.clockRate;
 				return Time.Milli(Time.Milli.fromMicro(heard) + ahead);
 			}),
 		);
@@ -498,23 +500,25 @@ export class Decoder {
 	}
 
 	/**
-	 * The context time of the sample at the speaker right now. `getOutputTimestamp` says which it was at
-	 * `performanceTime`, which trails now by a device callback at most; Firefox's trails by the whole output latency
-	 * instead (WebAudio/web-audio-api#2461), though its `contextTime` is right, so that is taken for now.
+	 * The context time of the sample at the speaker right now, or undefined when the output can't say. `getOutputTimestamp`
+	 * says which it was at `performanceTime`, on the device's clock from there; Firefox's `performanceTime` is the output
+	 * latency early (WebAudio/web-audio-api#2461), though its `contextTime` is right.
 	 */
-	#speaker(context: AudioContext): number {
-		const latency = this.#output.peek() ?? 0;
+	#speaker(context: AudioContext): number | undefined {
 		const output = context.getOutputTimestamp?.();
 		if (output?.performanceTime && output.contextTime !== undefined) {
-			const since = performance.now() - output.performanceTime;
-			return output.contextTime + (since > Math.max(OUTPUT_SINCE, latency / 2) ? 0 : since / 1000);
+			const at = output.performanceTime + (FIREFOX ? (context.outputLatency || 0) * 1000 : 0);
+			const since = performance.now() - at;
+			if (Math.abs(since) > OUTPUT_STALE) return undefined;
+			return output.contextTime + Math.max(0, since) / 1000;
 		}
-		return context.currentTime - latency / 1000;
+		return context.currentTime - (this.#output.peek() ?? 0) / 1000;
 	}
 
 	/** When the playhead's sample reaches the speaker, on the performance clock. */
-	#heard(context: AudioContext, head: Playhead): number {
-		return performance.now() + (head.at - this.#speaker(context)) * 1000;
+	#heard(context: AudioContext, head: Playhead): number | undefined {
+		const speaker = this.#speaker(context);
+		return speaker === undefined ? undefined : performance.now() + (head.at - speaker) * 1000;
 	}
 
 	#runDecoder(effect: Effect): void {
