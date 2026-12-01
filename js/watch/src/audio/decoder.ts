@@ -81,6 +81,11 @@ function opusFrames(packet: Uint8Array): { frame: number; count: number } | unde
 // Chrome, passes through from the container to the decoded audio.
 const CONTIGUOUS = 2000 as Time.Micro;
 
+const WINDOWS =
+	typeof navigator !== "undefined" &&
+	((navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform === "Windows" ||
+		/Windows/.test(navigator.userAgent));
+
 // How far the playhead may sit from the clock before it skips or holds to meet it. Every such correction is heard;
 // inside it the ring slews instead (see `Slew`), and lip sync is hard to notice inside about this much.
 const ALIGN_TOLERANCE = 30_000 as Time.Micro;
@@ -290,8 +295,9 @@ export class Decoder {
 
 		const context = new AudioContext({
 			// Some Windows outputs break up at the 10 ms device buffer "interactive" gets, though Chrome counts no
-			// underrun, and clear up from about 100 ms. The delay holds the output latency anyway (see `registerOutput`).
-			latencyHint: 0.1,
+			// underrun, and clear up from about 100 ms. Elsewhere that much glitches instead (PipeWire), and adds far
+			// more than it asks for.
+			latencyHint: WINDOWS ? 0.1 : "interactive",
 			sampleRate,
 		});
 		effect.set(this.#out.context, context);
