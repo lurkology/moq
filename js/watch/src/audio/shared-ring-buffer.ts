@@ -13,7 +13,11 @@ const TIMELINE = 3;
 const HOLD = 4;
 // How far off unity the reader plays, in parts per million, set by `align` (see `Slew`).
 const SPEED = 5;
-const CONTROL_SLOTS = 6;
+// The clock's own speed in parts per million off unity, which SPEED is, slewed.
+const RATE = 6;
+// Samples the reader has played off the clock's debt, wrapping: how much further than real time it has read.
+const GAINED = 7;
+const CONTROL_SLOTS = 8;
 
 /**
  * The playhead and its mutation epoch, packed into one 64-bit word: epoch in the high
@@ -156,6 +160,8 @@ export class SharedRingBuffer {
 	#held = false;
 	// Worklet only: how far past READ, in a fraction of a sample, a slewed read left the playhead.
 	#phase = 0;
+	// Worklet only: the fraction of a sample gained that GAINED doesn't hold yet.
+	#gainedFraction = 0;
 	readonly #slot = (position: number) => slot(position, this.capacity);
 
 	/**
@@ -339,6 +345,20 @@ export class SharedRingBuffer {
 	 * Read audio samples into the output buffers.
 	 * AudioWorklet only. Returns the number of samples read.
 	 */
+	// Worklet only.
+	#gain(consumed: number, frames: number, speed: number): void {
+		const rate = 1 + Atomics.load(this.#control, RATE) / 1_000_000;
+		const gained = this.#gainedFraction + consumed - (frames * speed) / rate;
+		const whole = Math.round(gained);
+		this.#gainedFraction = gained - whole;
+		if (whole !== 0) Atomics.add(this.#control, GAINED, whole);
+	}
+
+	/** Samples played off the clock's debt so far, past what the slew read, wrapping at 2^32. Main thread only. */
+	get gained(): number {
+		return Atomics.load(this.#control, GAINED);
+	}
+
 	read(output: Float32Array[]): number {
 		this.#held = false;
 		const count = this.#fill(output);
@@ -406,6 +426,7 @@ export class SharedRingBuffer {
 					return 0;
 				}
 				this.#stretched = (read + consumed) | 0;
+				this.#gain(consumed, frames, speed);
 				return frames;
 			}
 			// Too little left to stretch: play what there is as it is.
@@ -425,6 +446,7 @@ export class SharedRingBuffer {
 					return 0;
 				}
 				this.#phase = next.phase;
+				this.#gain(next.consumed, frames, speed);
 				return frames;
 			}
 			// Too little left to read around: drop the fraction and play what there is as it is.
@@ -497,12 +519,14 @@ export class SharedRingBuffer {
 		const read = readOf(Atomics.load(this.#state, 0)) - Atomics.load(this.#control, HOLD);
 		const error = (target - read) | 0;
 		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) {
+			Atomics.store(this.#control, RATE, speedPpm(rate));
 			Atomics.store(this.#control, SPEED, speedPpm(rate * this.#slew.update(error)));
 			return;
 		}
 
 		this.#slew.reset();
 		Atomics.store(this.#control, SPEED, speedPpm(rate));
+		Atomics.store(this.#control, RATE, speedPpm(rate));
 		if (error > 0) {
 			Atomics.store(this.#control, HOLD, 0);
 			// Never past what was written: through a gap the playhead waits where the audio stopped, which is where
@@ -552,6 +576,7 @@ export class SharedRingBuffer {
 		Atomics.store(this.#control, STALLED, 1);
 		Atomics.store(this.#control, HOLD, 0);
 		Atomics.store(this.#control, SPEED, 0);
+		Atomics.store(this.#control, RATE, 0);
 		this.#slew.reset();
 		const write = Atomics.load(this.#control, WRITE);
 		const state = Atomics.load(this.#state, 0);
@@ -605,6 +630,8 @@ export class SharedRingBuffer {
 		Atomics.store(dst.#control, STALLED, stalled);
 		Atomics.store(dst.#control, HOLD, Atomics.load(this.#control, HOLD));
 		Atomics.store(dst.#control, SPEED, Atomics.load(this.#control, SPEED));
+		Atomics.store(dst.#control, RATE, Atomics.load(this.#control, RATE));
+		Atomics.store(dst.#control, GAINED, Atomics.load(this.#control, GAINED));
 
 		// Carry the unwrapped playhead over, rebased onto dst's READ. Fold the same `read`
 		// snapshot the copy used so both sides agree on one observation; `copyStart` is at or

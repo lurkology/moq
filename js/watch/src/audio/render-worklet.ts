@@ -72,6 +72,7 @@ class Render extends AudioWorkletProcessor {
 					stalled: backend.stalled,
 					anchored: backend.anchored,
 					dry: samplesRead < output[0].length,
+					gained: Math.round(backend.gained),
 					epoch: this.#epoch,
 				};
 				this.port.postMessage(state);

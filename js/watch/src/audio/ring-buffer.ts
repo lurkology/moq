@@ -22,6 +22,10 @@ export class AudioRingBuffer {
 	#hold = 0;
 	#slew: Slew;
 	#speed = 1;
+	// The clock's own speed, which `#speed` is, slewed.
+	#clockRate = 1;
+	// Samples played off the clock's debt so far: how much further than real time the stretch has read.
+	#gained = 0;
 	// How far past the read index, in a fraction of a sample, a slewed read left the playhead.
 	#phase = 0;
 	// The time-stretch a catch-up plays through, and where it last left the read index, which anything else moving
@@ -239,6 +243,7 @@ export class AudioRingBuffer {
 		if (!this.#anchored || this.#stalled) return;
 		const target = Math.round(Time.Second.fromMicro(timestamp) * this.rate);
 		const error = target - (this.#readIndex - this.#hold);
+		this.#clockRate = rate;
 		if (Math.abs(error) <= Time.Second.fromMicro(tolerance) * this.rate) {
 			this.#speed = rate * this.#slew.update(error);
 			return;
@@ -266,6 +271,15 @@ export class AudioRingBuffer {
 		this.#writeIndex = 0;
 		this.#stalled = true;
 		this.#anchored = false;
+	}
+
+	/** Samples played off the clock's debt so far, past what the slew read. */
+	get gained(): number {
+		return this.#gained;
+	}
+
+	#gain(consumed: number, frames: number): void {
+		this.#gained += consumed - (frames * this.#speed) / this.#clockRate;
 	}
 
 	read(output: Float32Array[]): number {
@@ -298,6 +312,7 @@ export class AudioRingBuffer {
 			const consumed = stretch.process(output, this.#speed, (channel, i) => buffer[channel][at(read + i)], this.length);
 			if (consumed !== undefined) {
 				this.#phase = 0;
+				this.#gain(consumed, frames);
 				this.#readIndex += consumed;
 				this.#stretched = this.#readIndex;
 				return frames;
@@ -319,6 +334,7 @@ export class AudioRingBuffer {
 						output[channel],
 					);
 				}
+				this.#gain(next.consumed, frames);
 				this.#readIndex += next.consumed;
 				this.#phase = next.phase;
 				return frames;

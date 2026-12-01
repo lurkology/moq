@@ -166,6 +166,13 @@ export interface AudioBuffer {
 	playhead(): Time.Micro | undefined;
 
 	/**
+	 * Samples the reader has played off the clock's debt so far, wrapping at 2^32: how much further than real time
+	 * its stretch has read, which falls short of the speed asked where the audio won't hide a skip. Undefined until
+	 * it has said.
+	 */
+	gained(): number | undefined;
+
+	/**
 	 * Resolve once the playhead is near enough to decode a frame at `timestamp`. In buffered mode this
 	 * applies backpressure: it stays pending while decoding `timestamp` would run more than the latency
 	 * floor ahead of the playhead, so the caller holds the (encoded) frame instead of decoding it too
@@ -297,6 +304,10 @@ class SharedAudioBuffer implements AudioBuffer {
 		return this.#ring.anchored && !this.#ring.stalled ? this.#ring.timestamp : undefined;
 	}
 
+	gained(): number | undefined {
+		return this.#ring.gained;
+	}
+
 	reset(): void {
 		this.#ring.reset();
 		this.#backpressure.reset();
@@ -400,6 +411,10 @@ class PostAudioBuffer implements AudioBuffer {
 		// A ring that ran dry waits where its audio stopped.
 		if (last.state.dry) return last.state.timestamp;
 		return (last.state.timestamp + elapsed * 1000) as Time.Micro;
+	}
+
+	gained(): number | undefined {
+		return this.#state?.state.gained;
 	}
 
 	reset(): void {

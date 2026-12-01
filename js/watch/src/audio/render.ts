@@ -70,6 +70,8 @@ export interface State {
 	anchored: boolean;
 	// Whether the last quantum ran out of audio, which leaves the playhead standing still.
 	dry: boolean;
+	// Samples played off the clock's debt so far (see `AudioBuffer.gained`).
+	gained: number;
 	// The epoch of the last reset the worklet applied.
 	epoch: number;
 }

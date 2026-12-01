@@ -3,6 +3,11 @@
 // from near where the speed puts it in the input, at the offset whose start best continues the frame before.
 // Periodic Hann frames at half overlap sum to one, so a frame taken at offset zero reproduces the input exactly,
 // which is how a stretch starts and ends without a seam.
+//
+// Like NetEq's accelerate, it doesn't take the same amount from every frame: a frame that continues the last one
+// closely (a held note, a vowel) hides a skip, a pause hides a large one, and a transient or dense mix hides none, so
+// how far each frame moves on follows how well it matched and how loud it is. A speed is a target the stretch only
+// meets on average, and the ring reports what it actually took (see `Sync.pay`).
 
 /** Speeds this far from unity are stretched; closer ones are left to `Slew`. */
 export const STRETCH_ABOVE = 0.01;
@@ -11,6 +16,20 @@ const FRAME = 0.02;
 const SEARCH = 0.005;
 // The search compares every DECIMATE-th sample, at every DECIMATE/2-th offset.
 const DECIMATE = 4;
+// Below MATCH_LOW a frame plays at speed; from MATCH_HIGH on it moves at the whole speed asked. NetEq stretches only
+// past 0.9.
+const MATCH_LOW = 0.5;
+const MATCH_HIGH = 0.9;
+// A frame this far below the running level, or below SILENCE outright (mean square, -60 dBFS), is a pause, through
+// which the speed's offset from unity is taken QUIET_GAIN times over, within QUIET_MIN and QUIET_MAX.
+const QUIET = 0.02;
+const SILENCE = 1e-6;
+const QUIET_GAIN = 4;
+const QUIET_MIN = 0.5;
+const QUIET_MAX = 2;
+// The level follows the music down through a pause too, only slower, so a quieter passage isn't taken for one.
+const LEVEL_SMOOTHING = 0.02;
+const LEVEL_SMOOTHING_QUIET = 0.002;
 
 /** Reads a live ring's samples at its playhead's offset `i` (negative reaches back). */
 export type Source = (channel: number, i: number) => number;
@@ -29,6 +48,9 @@ export class Stretch {
 	readonly #tail: Float32Array[];
 	// What follows the last frame in the input, downmixed: the next frame is the one that best continues it.
 	readonly #natural: Float32Array;
+	#naturalEnergy = 0;
+	// The running mean square of what's been played, to tell a pause by.
+	#level: number | undefined;
 	// Where the next frame goes, in input samples past the playhead, and whether a stretch is under way.
 	#position = 0;
 	#engaged = false;
@@ -83,10 +105,12 @@ export class Stretch {
 			if (winding && this.#aligned) break;
 			const start = Math.round(this.#position);
 			if (start + this.lookahead > available) return undefined;
-			const offset = winding ? 0 : this.#seek(read, start);
+			const match = winding ? undefined : this.#seek(read, start);
+			const offset = match?.offset ?? 0;
+			const loudness = this.#naturalEnergy / (this.#natural.length * this.channels * this.channels);
 			this.#emit(read, start + offset);
 			this.#aligned = winding && offset === 0 && Number.isInteger(this.#position);
-			this.#position += winding ? this.#hop : this.#hop * speed;
+			this.#position += match ? this.#hop * this.#pace(speed, match.score, loudness) : this.#hop;
 			if (winding) this.#position = Math.round(this.#position);
 		}
 
@@ -129,8 +153,20 @@ export class Stretch {
 		this.#follow(read, 0);
 	}
 
-	// The offset from `start` whose frame best continues the last, by normalized cross-correlation.
-	#seek(read: Source, start: number): number {
+	// How far, as a share of a hop at unity, the frame after one that matched by `score` moves the input on, for a
+	// stretch toward `speed` through audio of mean square `loudness`.
+	#pace(speed: number, score: number, loudness: number): number {
+		const level = this.#level ?? loudness;
+		const quiet = loudness < SILENCE || loudness < QUIET * level;
+		this.#level = level + (quiet ? LEVEL_SMOOTHING_QUIET : LEVEL_SMOOTHING) * (loudness - level);
+		if (quiet) return Math.min(QUIET_MAX, Math.max(QUIET_MIN, 1 + (speed - 1) * QUIET_GAIN));
+		const weight = Math.min(1, Math.max(0, (score - MATCH_LOW) / (MATCH_HIGH - MATCH_LOW)));
+		return 1 + (speed - 1) * weight;
+	}
+
+	// The offset from `start` whose frame best continues the last, by normalized cross-correlation, and that
+	// correlation.
+	#seek(read: Source, start: number): { offset: number; score: number } {
 		let best = 0;
 		let score = Number.NEGATIVE_INFINITY;
 		const step = DECIMATE / 2;
@@ -148,7 +184,8 @@ export class Stretch {
 				best = offset;
 			}
 		}
-		return best;
+		// Over the energy of what it continues too, the score is a correlation coefficient.
+		return { offset: best, score: score / Math.sqrt(this.#naturalEnergy + 1e-9) };
 	}
 
 	// Lay the frame at `at` over the last one's tail: the overlap is the next hop of output.
@@ -167,7 +204,13 @@ export class Stretch {
 	}
 
 	#follow(read: Source, from: number): void {
-		for (let j = 0; j < this.#natural.length; j++) this.#natural[j] = this.#mono(read, from + j * DECIMATE);
+		let energy = 0;
+		for (let j = 0; j < this.#natural.length; j++) {
+			const v = this.#mono(read, from + j * DECIMATE);
+			this.#natural[j] = v;
+			energy += v * v;
+		}
+		this.#naturalEnergy = energy;
 	}
 
 	#mono(read: Source, i: number): number {

@@ -3,9 +3,9 @@
 // covered. NetEq feeds it every packet; this feeds it the worst arrival of each second, or the one late keyframe
 // every few seconds would never reach the quantile among hundreds of punctual audio frames.
 //
-// NetEq moves to a new target by stretching audio. A change here is heard instead, as a gap on the way up and a
-// skip on the way down, so the delay moves in steps, up at once and down only after the target has stayed lower
-// for a while.
+// NetEq moves to a new target by stretching audio, and `Sync` does too, slowing into a rise and playing a fall off
+// like a stall's debt, though only where the sound hides it, so the delay still moves in steps, up at once and down
+// only after the target has stayed lower for a while.
 //
 // Past a second the trade turns: that much latency costs more than one skip, so the histogram forgets in seconds
 // rather than a minute and the hold is short, and a delay that a few punctual seconds say is too high comes down.
@@ -92,6 +92,12 @@ export class JitterBuffer {
 		this.#stalls = this.#stalls.filter((at) => now - at < RECUR);
 		this.#stalls.push(now);
 		if (this.#stalls.length >= 2 && late < MAX_DELAY) this.#peak = Math.max(this.#peak, late);
+	}
+
+	// The delay played at fell `by` ms short of what playback needed after a frame arrived, taken like a stall of that
+	// much past the lateness it covers.
+	short(by: number, now: number) {
+		this.stalled(this.#delay - 2 * BUCKET + by, now);
 	}
 
 	// `late` is how many ms a frame arrived behind the fastest one so far. Returns the delay to play at.

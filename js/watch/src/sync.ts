@@ -45,6 +45,18 @@ const CATCH_TAU = 1500;
 const RATE_MIN = 0.02;
 /** The fastest playback runs while it plays off latency a stall left behind. */
 export const MAX_RATE = 1.25;
+// A delay that rises is grown into by running slow, as NetEq's preemptive expand does, rather than held in silence,
+// at most this much of it; the rest is held.
+const MIN_RATE = 0.9;
+const MAX_CREDIT = 1000;
+// Debt this small is played off at a speed the slew's resampler takes unheard, rather than stretched (see `Slew`).
+// NetEq leaves a buffer this close to its target alone.
+const SMALL_DEBT = 30;
+const SMALL_RATE = 0.002;
+// How much of each report of what audio actually played off (see `pay`) the clock's pace takes up, and how long a
+// pace lasts without one.
+const PACE_SMOOTHING = 0.3;
+const PACE_STALE = 1000;
 const CATCH_MAX = 10_000;
 /** The most latency a stall may leave that is played off rather than skipped, in ms. */
 export const MAX_DEBT = CATCH_MAX * (MAX_RATE - 1);
@@ -119,10 +131,12 @@ type SyncOutput = {
 	// draw and the compositor's frame. Audio lands that much later to meet it.
 	presentation: Signal<Time.Milli>;
 
-	// How fast the clock runs: 1, or above it while it plays off the latency a stall left (see `debt`).
+	// How fast audio is asked to play: 1, above it while it plays off the latency a stall left (see `debt`), or below
+	// it while it grows into a delay that rose. The clock runs at what audio actually manages of that.
 	rate: Signal<number>;
 
-	// Latency a stall left behind, which the clock plays off by running at `rate`, as of the last change of `rate`.
+	// Latency a stall left behind, which playback plays off by running at `rate`, as of the last change of `rate`.
+	// Negative, it is a rise of the delay that playback hasn't grown into yet.
 	debt: Signal<Time.Milli>;
 
 	// How many times debt was skipped rather than played off.
@@ -152,10 +166,19 @@ export class Sync {
 	};
 	readonly out = readonlys(this.#out);
 
-	// The debt as of `#debtAt`; it shrinks at `rate - 1` from then on (see `#debtNow`).
+	// The debt as of `#debtAt`; it shrinks toward zero at `#rate - 1` from then on (see `#debtNow`).
 	#debt = 0;
 	#debtAt = 0;
+	// What audio is asked to play at, and what the clock runs at: as much of the ask as audio has managed lately.
+	#speed = 1;
 	#rate = 1;
+	#clock = new Signal<number>(1);
+	// What the clock and the ask took off the debt since audio last said what it did, and how much of the ask it
+	// manages.
+	#expected = 0;
+	#asked = 0;
+	#pace = 1;
+	#pacedAt = Number.NEGATIVE_INFINITY;
 	// The debt as it stood when its progress was last checked, and when the last one was played off.
 	#checkpoint: { at: number; debt: number } | undefined;
 	#paidAt = Number.NEGATIVE_INFINITY;
@@ -213,7 +236,7 @@ export class Sync {
 			const debt = this.#debtNow(now);
 			if (debt > JUMP && this.#jump(now, JUMP_AHEAD)) return;
 			const checkpoint = this.#checkpoint;
-			if (checkpoint && now - checkpoint.at > CATCH_PROGRESS) {
+			if (checkpoint && debt > 0 && now - checkpoint.at > CATCH_PROGRESS) {
 				// It isn't coming down while media to skip to piles up: playing fast isn't keeping up with arrival.
 				if (debt > checkpoint.debt / 2 && this.#jump(now, JUMP_AHEAD)) return;
 				this.#checkpoint = { at: now, debt };
@@ -223,23 +246,69 @@ export class Sync {
 	}
 
 	#debtNow(now: number): number {
-		return Math.max(0, this.#debt - (this.#rate - 1) * (now - this.#debtAt));
+		const debt = this.#debt - (this.#rate - 1) * (now - this.#debtAt);
+		return this.#debt > 0 ? Math.max(0, debt) : Math.min(0, debt);
 	}
 
 	// Sets the debt as of `now` and the rate that plays it off.
 	#setDebt(debt: number, now: number): void {
-		if (debt < 5) debt = 0;
+		this.#expected += this.#debt - this.#debtNow(now);
+		this.#asked += (this.#speed - 1) * (now - this.#debtAt);
+		if (Math.abs(debt) < 5) debt = 0;
 		// A new stall starts the progress check over.
 		if (debt > 0 && (!this.#checkpoint || debt > this.#debtNow(now))) this.#checkpoint = { at: now, debt };
-		else if (debt === 0 && this.#checkpoint !== undefined) {
+		else if (debt <= 0 && this.#checkpoint !== undefined) {
 			this.#checkpoint = undefined;
 			this.#paidAt = now;
 		}
 		this.#debt = debt;
 		this.#debtAt = now;
-		this.#rate = debt > 0 && !this.#thin() ? 1 + Math.min(Math.max(debt / CATCH_TAU, RATE_MIN), MAX_RATE - 1) : 1;
-		this.#out.rate.set(this.#rate);
+		this.#speed = this.#speedFor(debt);
+		const pace = now - this.#pacedAt < PACE_STALE ? this.#pace : 1;
+		this.#rate = 1 + (this.#speed - 1) * pace;
+		this.#out.rate.set(this.#speed);
+		this.#clock.set(this.#rate);
 		this.#out.debt.set(Time.Milli(Math.round(debt)));
+	}
+
+	#speedFor(debt: number): number {
+		if (debt === 0 || (debt > 0 && this.#thin())) return 1;
+		const size = Math.abs(debt);
+		const most = debt > 0 ? MAX_RATE - 1 : 1 - MIN_RATE;
+		const offset = size < SMALL_DEBT ? SMALL_RATE : Math.min(Math.max(size / CATCH_TAU, RATE_MIN), most);
+		return 1 + Math.sign(debt) * offset;
+	}
+
+	/**
+	 * Report how many ms audio actually played off the debt since the last report, or undefined to start counting
+	 * over. Audio played fast or slow only stretches where the sound hides it, so it manages less than it is asked;
+	 * the clock keeps to what it did, which keeps the picture with it.
+	 */
+	pay(paid: number | undefined): void {
+		const now = Time.Milli.now();
+		const debt = this.#debtNow(now);
+		this.#expected += this.#debt - debt;
+		this.#asked += (this.#speed - 1) * (now - this.#debtAt);
+		this.#debt = debt;
+		this.#debtAt = now;
+		const expected = this.#expected;
+		const asked = this.#asked;
+		this.#expected = 0;
+		this.#asked = 0;
+		if (paid === undefined) return;
+
+		if (Math.abs(asked) >= 2) {
+			const pace = Math.min(1.5, Math.max(0, paid / asked));
+			this.#pace = now - this.#pacedAt < PACE_STALE ? this.#pace + PACE_SMOOTHING * (pace - this.#pace) : pace;
+			this.#pacedAt = now;
+		}
+		this.#setDebt(debt + expected - paid, now);
+	}
+
+	// Whether playback is playing off a stall: "adaptive" learns nothing then. Not while audio runs short of the
+	// cushion it would play fast from, though: what arrives then is what it waits on.
+	#catching(now: number): boolean {
+		return this.#speed > 1 + SMALL_RATE || now - this.#paidAt < CATCH_QUIET;
 	}
 
 	#thin(): boolean {
@@ -290,6 +359,9 @@ export class Sync {
 	owe(behind: number): void {
 		const now = Time.Milli.now();
 		if (!this.#accrues(behind, now, 0)) return;
+		// The delay fell short as surely as if the audio had arrived that late, and a shortfall that recurs is
+		// learned the same way. Not while catching up, when it is the stretch lagging what it was asked.
+		if (!this.#catching(now)) this.#adaptive?.short(behind, now);
 		this.#setDebt(this.#debtNow(now) + behind, now);
 		if (this.#debt > JUMP) this.#jump(now);
 	}
@@ -414,7 +486,17 @@ export class Sync {
 		let delay = instant ? Time.Milli.zero : Time.Milli.add(media, jitter);
 		if (configured === "adaptive") delay = Time.Milli.max(delay, effect.get(this.#target));
 		if (!instant) delay = Time.Milli.add(delay, output);
+		const previous = this.#out.delay.peek();
 		this.#out.delay.set(delay);
+		if (delay > previous) this.#grow(delay - previous);
+	}
+
+	// Run slow into a delay that rose by `by`, rather than stop the clock and the audio for it at once.
+	#grow(by: number): void {
+		const now = Time.Milli.now();
+		if (this.#out.reference.peek() === undefined || this.#out.instant.peek() || this.#out.buffered.peek()) return;
+		const debt = this.#debtNow(now);
+		this.#setDebt(Math.max(Math.min(debt, -MAX_CREDIT), debt - by), now);
 	}
 
 	// Fold a newly received frame into the reference. The reference anchors playback to the
@@ -441,7 +523,7 @@ export class Sync {
 		// A hidden tab's throttled main thread makes every frame look late.
 		if (reference === undefined || now < this.#settled || (typeof document !== "undefined" && document.hidden))
 			return;
-		if (this.#rate > 1 || now - this.#paidAt < CATCH_QUIET) return;
+		if (this.#catching(now)) return;
 
 		jitter.add(Time.Milli.sub(Time.Milli.sub(now, timestamp), reference), now);
 		const lift = jitter.takeLift();
@@ -581,6 +663,7 @@ export class Sync {
 				this.#out.delay.changed(() => wake(false)),
 				this.#out.reference.changed(() => wake(false)),
 				this.#out.rate.changed(() => wake(false)),
+				this.#clock.changed(() => wake(false)),
 			];
 		});
 	}

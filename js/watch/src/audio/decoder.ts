@@ -22,6 +22,7 @@ import { type DecoderConfig, decoderConfig, type PlaybackIdentity, playbackIdent
 import { Handover } from "./handover";
 import { ringSamples } from "./latency";
 import { Order } from "./order";
+import { STRETCH_ABOVE } from "./stretch";
 // Compiled and inlined as a blob URL via vite-plugin-worklet.
 import RenderWorklet from "./render-worklet.ts?worklet";
 import type { Source } from "./source";
@@ -405,11 +406,26 @@ export class Decoder {
 		if (!root || !context || !effect.get(this.in.enabled) || effect.get(this.sync.out.instant)) return;
 		if (effect.get(this.sync.out.buffered)) return;
 
-		// Where the playhead was at the last alignment.
+		// Where the playhead was at the last alignment it was known at, and what the ring had played off the debt.
 		let last: Time.Micro | undefined;
+		let gained: number | undefined;
+		let aligning = false;
 		const align = () => {
 			const ring = this.#ring;
-			if (!ring || context.state !== "running") return;
+			if (!ring || context.state !== "running" || aligning) return;
+			aligning = true;
+			try {
+				step(ring);
+			} finally {
+				aligning = false;
+			}
+		};
+		const step = (ring: AudioBuffer) => {
+			// The clock keeps to what the ring actually played off, which may be less than it asked for.
+			const now = ring.gained();
+			this.sync.pay(now === undefined || gained === undefined ? undefined : (1000 * ((now - gained) | 0)) / ring.rate);
+			gained = now;
+
 			// The lead is wall time, which covers `rate` times as much media while the clock runs fast.
 			const target = () => {
 				const now = this.sync.now();
@@ -421,12 +437,13 @@ export class Decoder {
 			if (at === undefined) return;
 			const rate = this.sync.out.rate.peek();
 			// A stretch reads up to a frame past what it has played, which a tight tolerance would correct as drift.
-			const tolerance = rate > 1 ? ((ALIGN_TOLERANCE * 2) as Time.Micro) : ALIGN_TOLERANCE;
+			const tolerance = Math.abs(rate - 1) > STRETCH_ABOVE ? ((ALIGN_TOLERANCE * 2) as Time.Micro) : ALIGN_TOLERANCE;
+			// Unknown, the playhead is left where it is: aligned on a guess, the ring would skip or hold on it. Where it
+			// was last known stays, or the first alignment after would take it for one that isn't moving and skip.
 			const playhead = ring.playhead();
-			const moving = playhead !== undefined && last !== undefined && playhead > last;
-			last = playhead;
-			// Unknown, the playhead is left where it is: aligned on a guess, the ring would skip or hold on it.
 			if (playhead === undefined) return;
+			const moving = last !== undefined && playhead > last;
+			last = playhead;
 			// Audio that fell behind is a stall the clock waits out, rather than one the ring skips, which is heard. Only
 			// once it plays again: through the gap the ring can't skip past what it holds, and an output that stopped
 			// rendering, which the wedge check rebuilds, would otherwise hold the picture back with it.

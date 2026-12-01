@@ -134,6 +134,7 @@ describe("PostAudioBuffer", () => {
 						stalled,
 						anchored: timestamp !== undefined,
 						dry: false,
+						gained: 0,
 						epoch,
 					};
 					const handled = new Promise<void>((resolve) =>
