@@ -27,6 +27,7 @@ import RenderWorklet from "./render-worklet.ts?worklet";
 import type { Source } from "./source";
 import { STRETCH_ABOVE } from "./stretch";
 import { type DecodedSpan, Terminal } from "./terminal";
+import { Underruns } from "./underrun";
 import { Warmup } from "./warmup";
 
 type Next = NonNullable<Awaited<ReturnType<Container.Consumer["next"]>>>;
@@ -87,29 +88,45 @@ const performance = globalThis.performance;
 // for (see `latencyHint`).
 const PERIOD_MARGIN = 0.0005;
 const MIN_BUFFER = 0.03;
+// The buffers an output that keeps running dry is given, in turn, and how often it is checked (see `#runUnderruns`).
+const DEEPER = [0.05, 0.1];
+const UNDERRUN_POLL = 1000;
+
+// `AudioContext.playbackStats`, which only Chrome has: the holes the output played for want of samples.
+type PlaybackStats = { underrunEvents: number };
 
 // An output timestamp further than this from now, in ms, either way, isn't one to map the speaker by (see `#speaker`).
 const OUTPUT_STALE = 1000;
 // Firefox's output timestamps are the output latency early (see `#speaker`).
 const FIREFOX = typeof navigator !== "undefined" && /Firefox\//.test(navigator.userAgent);
 
-// Some outputs (Windows ones among them) break up at two device periods or fewer ("interactive" gets one), though the
-// browser counts no underrun, and play cleanly from three. A period isn't the same length on every device, so the hint
-// is just over two of this one's, which Chrome rounds up to three (an "interactive" context's base latency is one),
-// and never under 30 ms, three of the usual 10.
-// `?buffer=` on the page (a hint's name, or milliseconds) overrides it, to try others on a listener's own output.
+// The device buffer is how long the audio thread can be held up before the output plays a hole. Measured on Windows,
+// one 10 ms period ("interactive") rides out about 15 ms, 20 ms about 40, 30 ms about 50, 50 ms about 60 and 100 ms
+// over 70. A hole also sets the context's clock back by its length, which the alignment then chases, so a shallow
+// buffer costs more than the holes. A period isn't the same length on every device, so the hint is just over two of
+// this one's, which Chrome rounds up to three (an "interactive" context's base latency is one), and never under
+// 30 ms, three of the usual 10. An output that runs dry even so is given a deeper one (see `#runUnderruns`), which
+// every later output on the page starts with.
 let period: number | undefined;
+let deepened = 0;
 function latencyHint(sampleRate: number): AudioContextLatencyCategory | number {
-	const asked = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("buffer");
-	if (asked === "interactive" || asked === "balanced" || asked === "playback") return asked;
-	const ms = Number(asked);
-	if (asked && Number.isFinite(ms) && ms > 0) return ms / 1000;
+	const pinned = pinnedBuffer();
+	if (pinned !== undefined) return pinned;
 	if (period === undefined) {
 		const probe = new AudioContext({ latencyHint: "interactive", sampleRate });
 		period = probe.baseLatency || 0;
 		void probe.close();
 	}
-	return Math.max(period * 2 + PERIOD_MARGIN, MIN_BUFFER);
+	return Math.max(period * 2 + PERIOD_MARGIN, MIN_BUFFER, deepened);
+}
+
+// `?buffer=` on the page (a hint's name, or milliseconds) pins the device buffer, to try others on a listener's own
+// output.
+function pinnedBuffer(): AudioContextLatencyCategory | number | undefined {
+	const asked = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("buffer");
+	if (asked === "interactive" || asked === "balanced" || asked === "playback") return asked;
+	const ms = Number(asked);
+	return asked && Number.isFinite(ms) && ms > 0 ? ms / 1000 : undefined;
 }
 
 // How far the playhead may sit from the clock before it skips or holds to meet it. Every such correction is heard;
@@ -215,8 +232,11 @@ export class Decoder {
 	// the ring plays that far ahead of the clock.
 	#output = new Signal<Time.Milli | undefined>(undefined);
 
-	// Bumped to build the audio graph again, when the watchdog finds it wedged.
+	// Bumped to build the audio graph again: the watchdog found it wedged, or its output needs a deeper buffer.
 	#rebuild = new Signal(0);
+
+	// The device buffer the current graph asked for, in seconds, which the output may not have given it.
+	#hinted = 0;
 
 	#signals = new Effect();
 
@@ -258,6 +278,7 @@ export class Decoder {
 		this.#signals.run(this.#runEnabled.bind(this));
 		this.#signals.run(this.#runLatency.bind(this));
 		this.#signals.run(this.#runOutput.bind(this));
+		this.#signals.run(this.#runUnderruns.bind(this));
 		this.#signals.run(this.#runAlign.bind(this));
 		this.#signals.run(this.#runDecoder.bind(this));
 		this.#signals.run(this.#runWatchdog.bind(this));
@@ -319,10 +340,9 @@ export class Decoder {
 		// Expose the rate the graph actually runs at.
 		effect.set(this.#out.sampleRate, sampleRate);
 
-		const context = new AudioContext({
-			latencyHint: latencyHint(sampleRate),
-			sampleRate,
-		});
+		const hint = latencyHint(sampleRate);
+		const context = new AudioContext({ latencyHint: hint, sampleRate });
+		this.#hinted = typeof hint === "number" ? hint : 0;
 		effect.set(this.#out.context, context);
 
 		effect.cleanup(() => context.close());
@@ -426,6 +446,38 @@ export class Decoder {
 		read();
 		effect.interval(read, OUTPUT_POLL);
 		effect.cleanup(() => this.#output.set(undefined));
+	}
+
+	// An output that keeps running dry is rebuilt with a deeper buffer: half a second of silence, against holes and a
+	// clock that slips for as long as it plays. Only in Chrome, the one browser that counts the holes and the one its
+	// output timestamps were measured in; the ring can't tell, since it was never asked for the samples.
+	#runUnderruns(effect: Effect): void {
+		const context = effect.get(this.#out.context);
+		if (!context || pinnedBuffer() !== undefined) return;
+
+		const underruns = new Underruns();
+		effect.interval(() => {
+			const stats = (context as AudioContext & { playbackStats?: PlaybackStats }).playbackStats;
+			if (!stats || context.state !== "running") return;
+
+			// How far the output's clock trails the wall clock, which grows by each hole it plays. A quantum that ran
+			// long leaves a timestamp in the future, which says nothing.
+			const { contextTime, performanceTime } = context.getOutputTimestamp();
+			const lost =
+				contextTime !== undefined && performanceTime && performanceTime <= performance.now()
+					? performanceTime - contextTime * 1000
+					: undefined;
+			if (!underruns.check(context.currentTime, stats.underrunEvents, lost)) return;
+
+			// Deeper than it asked for as well as than it got: an output that ignores the hint isn't asked twice.
+			const depth = Math.max(context.baseLatency, this.#hinted);
+			const deeper = DEEPER.find((buffer) => buffer > depth + PERIOD_MARGIN);
+			if (deeper === undefined) return;
+			const from = Math.round(context.baseLatency * 1000);
+			console.warn(`audio: output keeps underrunning with a ${from}ms buffer, trying ${deeper * 1000}ms`);
+			deepened = Math.max(deepened, deeper);
+			this.#rebuild.update((n) => n + 1);
+		}, UNDERRUN_POLL);
 	}
 
 	// The ring plays at a depth behind the newest audio received, while the picture keeps to the clock, which runs
