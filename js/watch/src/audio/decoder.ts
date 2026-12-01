@@ -289,7 +289,9 @@ export class Decoder {
 		effect.set(this.#out.sampleRate, sampleRate);
 
 		const context = new AudioContext({
-			latencyHint: "interactive", // We don't use real-time because of the buffer.
+			// Some Windows outputs break up at the 10 ms device buffer "interactive" gets, though Chrome counts no
+			// underrun, and clear up from about 100 ms. The delay holds the output latency anyway (see `registerOutput`).
+			latencyHint: 0.1,
 			sampleRate,
 		});
 		effect.set(this.#out.context, context);
