@@ -27,6 +27,7 @@ import RenderWorklet from "./render-worklet.ts?worklet";
 import type { Source } from "./source";
 import { STRETCH_ABOVE } from "./stretch";
 import { type DecodedSpan, Terminal } from "./terminal";
+import { type Before, Timeline } from "./timeline";
 import { Underruns } from "./underrun";
 import { Warmup } from "./warmup";
 
@@ -40,14 +41,6 @@ const WEDGED_FOR = 5000;
 const WEDGED_QUEUE = 1000;
 // A rebuild that didn't help won't help again soon: no output device, or a policy that keeps it off.
 const REBUILD_EVERY = 30_000;
-
-// A missing stretch of Opus up to this long is concealed: the decoder is handed a packet of its TOC
-// byte alone for each lost frame, which libopus plays as a lost one, continuing the sound, rather than
-// the ring playing a hole of silence. WHIP audio that a loss took and no resend brought back left
-// such holes. A longer gap is an outage, and plays as one.
-const CONCEAL_MAX = 120_000 as Time.Micro;
-// Input timestamps this far off where the previous packet ended are rounding, not a gap.
-const GAP_SLACK = 5_000;
 
 // How long a packet plays, in microseconds, where the codec says: Opus in its TOC, AAC in 1024-sample frames.
 function packetDuration(config: AudioDecoderConfig, payload: Uint8Array): number | undefined {
@@ -218,11 +211,10 @@ export class Decoder {
 	// Where the last frame written to the ring ended. See CONTIGUOUS.
 	#expected: Time.Micro | undefined;
 
-	// The last Opus packet decoded: where it ended, how long a frame of it is, and its TOC byte. See
-	// CONCEAL_MAX.
-	#opus: { end: number; frame: number; toc: number } | undefined;
-	// Where the last packet handed to the decoder ends, to tell a gap in the input.
-	#inputEnd: number | undefined;
+	// The last Opus packet decoded: how long a frame of it is, and its TOC byte, which a lost one is concealed by.
+	#opus: { frame: number; toc: number } | undefined;
+	// Where the decoder's output has reached against the stamps of its input, to tell a gap by.
+	#timeline = new Timeline();
 
 	#retry = new Retry();
 
@@ -842,17 +834,15 @@ export class Decoder {
 			if (!order.admit(next)) continue;
 			const { frame } = next;
 
-			// Chrome stamps decoded audio by counting samples from the first packet after a reset, so a gap that
-			// concealment doesn't fill leaves everything after it stamped that much early. Start over past one.
-			const gap = this.#inputEnd === undefined ? 0 : frame.timestamp - this.#inputEnd;
-			if (gap > (config.codec === "opus" ? CONCEAL_MAX : GAP_SLACK) || gap < -GAP_SLACK) {
+			const duration = packetDuration(config, frame.payload);
+			const opus = config.codec === "opus" ? this.#opus?.frame : undefined;
+			const before = this.#timeline.next(frame.timestamp, duration, opus);
+			if (before.restart) {
 				decoder.reset();
 				decoder.configure(config);
 				this.#opus = undefined;
 				this.#expected = undefined;
 			}
-			const duration = packetDuration(config, frame.payload);
-			this.#inputEnd = duration === undefined ? undefined : frame.timestamp + duration;
 
 			// Backpressure: in buffered mode this holds the encoded frame until the playhead nears
 			// it, keeping the lookahead above the floor as Opus instead of decoded PCM. No-op live.
@@ -861,7 +851,7 @@ export class Decoder {
 			// A fatal decode error closes the decoder, so decoding again throws InvalidStateError out
 			// of the loop. Stop instead: the error callback already reported the real failure.
 			if (decoder.state === "closed") return false;
-			if (config.codec === "opus") this.#conceal(decoder, frame);
+			if (config.codec === "opus") this.#conceal(decoder, frame, before);
 			decoder.decode(
 				// Every AAC and Opus packet decodes on its own, and Firefox refuses a "delta" as the first chunk after
 				// a reset, which a gap starts.
@@ -875,21 +865,15 @@ export class Decoder {
 		return true;
 	}
 
-	#conceal(decoder: AudioDecoder, frame: { timestamp: number; payload: Uint8Array }): void {
-		const frames = opusFrames(frame.payload);
+	// Hand the decoder a lost frame for each one missing before `frame` (see `CONCEAL_MAX`).
+	#conceal(decoder: AudioDecoder, frame: { payload: Uint8Array }, before: Before): void {
 		const last = this.#opus;
-		if (last && frame.timestamp - last.end >= last.frame / 2 && frame.timestamp - last.end <= CONCEAL_MAX) {
-			for (let at = last.end; at + last.frame / 2 <= frame.timestamp; at += last.frame) {
-				decoder.decode(
-					new EncodedAudioChunk({ type: "key", timestamp: at, data: new Uint8Array([last.toc & 0xfc]) }),
-				);
-			}
+		for (let lost = 0; last && lost < before.conceal; lost++) {
+			const timestamp = before.from + lost * last.frame;
+			decoder.decode(new EncodedAudioChunk({ type: "key", timestamp, data: new Uint8Array([last.toc & 0xfc]) }));
 		}
-		this.#opus = frames && {
-			end: frame.timestamp + frames.frame * frames.count,
-			frame: frames.frame,
-			toc: frame.payload[0],
-		};
+		const frames = opusFrames(frame.payload);
+		this.#opus = frames && { frame: frames.frame, toc: frame.payload[0] };
 	}
 
 	#emit(sample: AudioData, decoded: DecodedSpan = this.#terminal.span(sample)) {
@@ -998,7 +982,7 @@ export class Decoder {
 		this.#ring?.reset();
 		this.#expected = undefined;
 		this.#opus = undefined;
-		this.#inputEnd = undefined;
+		this.#timeline.reset();
 	}
 
 	// Apply ordered container metadata before handling the result. An endpoint that also
@@ -1013,7 +997,7 @@ export class Decoder {
 		this.#ring?.reset();
 		this.#expected = undefined;
 		this.#opus = undefined;
-		this.#inputEnd = undefined;
+		this.#timeline.reset();
 		this.sync.reset();
 		return true;
 	}
