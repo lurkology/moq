@@ -11,6 +11,8 @@ export declare class AudioRingBuffer {
     });
     get stalled(): boolean;
     get timestamp(): Time.Micro;
+    /** The media timestamp of the next sample out, which a stretch under way plays behind what it has read. */
+    get emitting(): Time.Micro;
     /** Whether an insert has anchored the indices since creation or the last reset. */
     get anchored(): boolean;
     get length(): number;

@@ -100,6 +100,13 @@ export declare class Sync {
      */
     goal(): Time.Milli | undefined;
     /**
+     * The goal `ms` of wall time from now: it runs at the clock's own rate, which may be short of the speed audio is
+     * asked to play at (see `rate`).
+     */
+    goalIn(ms: number): Time.Milli | undefined;
+    /** How fast the clock runs: as much of the asked speed as audio has managed lately. */
+    get clockRate(): number;
+    /**
      * Make `position` the clock everything else presents by, until disposed: the PTS an output is playing right now, as
      * its device reports, or undefined while it isn't. Audio is the master, as in libwebrtc: a picture or caption keeps
      * to what is heard rather than to a target the audio only steers toward, so the output never has to be corrected

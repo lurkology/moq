@@ -86,7 +86,7 @@ export declare class SharedRingBuffer {
      * polled rather than sampled once. See `#position`.
      */
     get timestamp(): Time.Micro;
-    /** Where the reader is and the timeline it's on, to record what it renders. AudioWorklet only. */
+    /** Where the next sample out comes from and the timeline it's on, to record what it renders. AudioWorklet only. */
     get cursor(): {
         read: number;
         timeline: number;
