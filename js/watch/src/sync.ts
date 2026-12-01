@@ -199,6 +199,8 @@ export class Sync {
 	// settle window after a restart ends.
 	#adaptive: JitterBuffer | undefined;
 	#target = new Signal<Time.Milli>(Time.Milli(MIN_DELAY));
+	// When the reference was first set: the delay settles over the first seconds after (see `#grow`).
+	#anchoredAt = Number.NEGATIVE_INFINITY;
 	#settled = 0;
 
 	#signals = new Effect();
@@ -491,10 +493,13 @@ export class Sync {
 		if (delay > previous) this.#grow(delay - previous);
 	}
 
-	// Run slow into a delay that rose by `by`, rather than stop the clock and the audio for it at once.
+	// Run slow into a delay that rose by `by`, rather than stop the clock and the audio for it at once. Not while
+	// playback starts or starts over, when the delay settles from what the connection, renditions and output report:
+	// a step then is a moment's wait, and growing into it would slow the first seconds of audio.
 	#grow(by: number): void {
 		const now = Time.Milli.now();
 		if (this.#out.reference.peek() === undefined || this.#out.instant.peek() || this.#out.buffered.peek()) return;
+		if (now < this.#settled || now - this.#anchoredAt < SETTLE) return;
 		const debt = this.#debtNow(now);
 		this.#setDebt(Math.max(Math.min(debt, -MAX_CREDIT), debt - by), now);
 	}
@@ -544,6 +549,7 @@ export class Sync {
 
 		// First frame anchors the reference.
 		if (currentRef === undefined) {
+			this.#anchoredAt = now;
 			this.#out.reference.set(ref);
 			return;
 		}
