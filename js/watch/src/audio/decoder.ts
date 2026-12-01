@@ -84,12 +84,10 @@ const CONTIGUOUS = 2000 as Time.Micro;
 
 const performance = globalThis.performance;
 
-// How far past two device periods the hint asks, in seconds: enough to round up to a third, and the least it asks
-// for (see `latencyHint`).
+// How far past two device periods the hint asks, in seconds: enough to round up to a third (see `latencyHint`).
 const PERIOD_MARGIN = 0.0005;
-const MIN_BUFFER = 0.03;
 // The buffers an output that keeps running dry is given, in turn, and how often it is checked (see `#runUnderruns`).
-const DEEPER = [0.05, 0.1];
+const DEEPER = [0.03, 0.05, 0.1];
 const UNDERRUN_POLL = 1000;
 
 // `AudioContext.playbackStats`, which only Chrome has: the holes the output played for want of samples.
@@ -104,9 +102,9 @@ const FIREFOX = typeof navigator !== "undefined" && /Firefox\//.test(navigator.u
 // one 10 ms period ("interactive") rides out about 15 ms, 20 ms about 40, 30 ms about 50, 50 ms about 60 and 100 ms
 // over 70. A hole also sets the context's clock back by its length, which the alignment then chases, so a shallow
 // buffer costs more than the holes. A period isn't the same length on every device, so the hint is just over two of
-// this one's, which Chrome rounds up to three (an "interactive" context's base latency is one), and never under
-// 30 ms, three of the usual 10. An output that runs dry even so is given a deeper one (see `#runUnderruns`), which
-// every later output on the page starts with.
+// this one's, which Chrome rounds up to three (an "interactive" context's base latency is one): 30 ms of the usual
+// 10 ms periods. An output that runs dry even so is given a deeper one (see `#runUnderruns`), which every later
+// output on the page starts with.
 let period: number | undefined;
 let deepened = 0;
 function latencyHint(sampleRate: number): AudioContextLatencyCategory | number {
@@ -117,7 +115,7 @@ function latencyHint(sampleRate: number): AudioContextLatencyCategory | number {
 		period = probe.baseLatency || 0;
 		void probe.close();
 	}
-	return Math.max(period * 2 + PERIOD_MARGIN, MIN_BUFFER, deepened);
+	return Math.max(period * 2 + PERIOD_MARGIN, deepened);
 }
 
 // `?buffer=` on the page (a hint's name, or milliseconds) pins the device buffer, to try others on a listener's own
