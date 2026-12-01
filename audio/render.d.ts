@@ -1,4 +1,5 @@
 import type { Time } from "@moq/net";
+import type { RenderedInit } from "./rendered";
 import type { SharedRingBufferInit } from "./shared-ring-buffer";
 /** Everything the main thread sends the render worklet over its port. */
 export type Message = InitShared | InitPost | Data | Latency | Reset | Truncate | Align;
@@ -6,6 +7,7 @@ export type ToMain = State;
 /** Init message when SharedArrayBuffer is available. */
 export interface InitShared extends SharedRingBufferInit {
     type: "init-shared";
+    rendered: RenderedInit;
 }
 /** Init message for the postMessage fallback path. */
 export interface InitPost {
@@ -54,6 +56,7 @@ export interface State {
     stalled: boolean;
     anchored: boolean;
     at: number;
+    rendered: number[];
     gained: number;
     epoch: number;
 }

@@ -86,6 +86,18 @@ export declare class SharedRingBuffer {
      * polled rather than sampled once. See `#position`.
      */
     get timestamp(): Time.Micro;
+    /** Where the reader is and the timeline it's on, to record what it renders. AudioWorklet only. */
+    get cursor(): {
+        read: number;
+        timeline: number;
+    };
+    /** The timeline the ring is on, which a re-anchor moves to the next. */
+    get timeline(): number;
+    /**
+     * The media timestamp of a read position the reader reported, on the current timeline, between two samples if it
+     * lies there. Main thread only.
+     */
+    timestampOf(read: number): Time.Micro;
     /** Whether an insert has anchored the ring since it was created or reset. Main thread only. */
     get anchored(): boolean;
     /** Whether the buffer is stalled (waiting to fill). */

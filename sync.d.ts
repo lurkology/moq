@@ -89,7 +89,23 @@ export declare class Sync {
      */
     settle(): void;
     reset(): void;
+    /**
+     * The PTS that should be rendering right now: where the audio output is, as it reports, while one plays (see
+     * {@link registerMaster}), and otherwise {@link goal}. Returns undefined if no frames have been received yet.
+     */
     now(): Time.Milli | undefined;
+    /**
+     * The PTS playback aims to be rendering right now, from the reference, the delay and the debt: where the delay puts
+     * it, which the audio output is steered toward. Returns undefined if no frames have been received yet.
+     */
+    goal(): Time.Milli | undefined;
+    /**
+     * Make `position` the clock everything else presents by, until disposed: the PTS an output is playing right now, as
+     * its device reports, or undefined while it isn't. Audio is the master, as in libwebrtc: a picture or caption keeps
+     * to what is heard rather than to a target the audio only steers toward, so the output never has to be corrected
+     * in a way that's heard to hold lip sync.
+     */
+    registerMaster(position: () => Time.Milli | undefined): Dispose;
     wait(timestamp: Time.Milli): Promise<void>;
     close(): void;
 }

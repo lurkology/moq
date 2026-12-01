@@ -44,6 +44,11 @@ export interface AudioBuffer {
      */
     playhead(context: BaseAudioContext): Playhead | undefined;
     /**
+     * The media timestamp the ring was rendering at context time `at`, from what the worklet recorded it rendered, or
+     * undefined when that wasn't recorded or was on another timeline.
+     */
+    rendered(at: number): Time.Micro | undefined;
+    /**
      * Samples the reader has played off the clock's debt so far, wrapping at 2^32: how much further than real time
      * its stretch has read, which falls short of the speed asked where the audio won't hide a skip. Undefined until
      * it has said.
