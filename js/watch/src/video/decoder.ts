@@ -56,11 +56,16 @@ const DRIFT_REPEAT = Time.Milli(30000);
 // decoder that draws its pictures from a fixed pool runs short of them and slows down. The lead is the most any
 // frame of the last `LEAD_WINDOW` needed to leave the decoder `SLACK` ahead of its time, which covers its pipeline
 // depth, its reordering (a B-frame queued behind a later picture goes in with less than the lead) and its slow
-// moments. It's measured in wall time from feed to output, since the clock moves while it settles.
+// moments. It's measured in wall time from feed to output, since the clock moves while it settles, and only from
+// frames that found the decode queue as short as it gets in `QUEUE_WINDOW`: one fed behind a queue (the group a
+// subscription starts with, a settling clock releasing frames faster than real time, a decoder falling behind) waits
+// for the frames ahead of it, and learning that wait would feed more frames at once and queue them longer still.
+// Chromium's queue is empty whenever the codec has room, while Firefox's also counts the frames inside it.
 const SLACK = Time.Milli(50);
 const MIN_LEAD = Time.Milli(100);
 const MAX_LEAD = Time.Milli(1000);
 const LEAD_WINDOW = Time.Milli(3000);
+const QUEUE_WINDOW = Time.Milli(1000);
 // The longest a held frame waits before looking at the clock again, which a rewind or a jump moves.
 const FEED_RECHECK = Time.Milli(50);
 
@@ -389,9 +394,11 @@ class DecoderTrack {
 	// Encoded frames waiting for their time to be decoded, oldest first, and what feeds them.
 	#encoded: Encoded[] = [];
 	#feed: ((all?: boolean) => void) | undefined;
-	// Each frame fed ahead of its time, by timestamp: the lead it went in under, how far ahead it was and when. And
-	// the lead those needed lately.
-	#fedUnder = new Map<number, { lead: number; ahead: number; at: number }>();
+	// Each frame that measures the decoder, by timestamp: when it went in and how far it was reordered behind a later
+	// picture. And the lead those needed lately.
+	#measured = new Map<number, { at: number; reorder: number }>();
+	#queues: { at: number; queued: number }[] = [];
+	#newest: Time.Milli | undefined;
 	#needed: { at: number; lead: number }[] = [];
 	#lead: number = MIN_LEAD;
 
@@ -456,10 +463,10 @@ class DecoderTrack {
 			output: async (frame: VideoFrame) => {
 				try {
 					this.decoding.update((count) => Math.max(0, count - 1));
-					const fedUnder = this.#fedUnder.get(frame.timestamp);
-					if (fedUnder !== undefined) {
-						this.#fedUnder.delete(frame.timestamp);
-						this.#learn(fedUnder);
+					const measured = this.#measured.get(frame.timestamp);
+					if (measured !== undefined) {
+						this.#measured.delete(frame.timestamp);
+						this.#learn(measured);
 					}
 
 					// The generation this frame was decoded in. If a rewind bumps it while we wait
@@ -741,7 +748,7 @@ class DecoderTrack {
 		// The first frame goes at once: it is the picture shown while the clock comes up to it.
 		let started = false;
 		this.#encoded = [];
-		this.#fedUnder.clear();
+		this.#forget();
 		this.decoding.set(0);
 
 		// `all` feeds what is queued whatever its time.
@@ -765,9 +772,7 @@ class DecoderTrack {
 					continue;
 				}
 				started = true;
-				// Only a frame fed ahead of its time measures the decoder: one fed late waited behind a backlog.
-				if (ahead !== undefined && ahead > 0)
-					this.#fedUnder.set(next.chunk.timestamp, { lead: this.#lead, ahead, at: performance.now() });
+				this.#measure(next.chunk.timestamp, next.timestamp, all ? undefined : ahead, decoder.decodeQueueSize);
 				this.#fed(next.group, next.timestamp);
 				this.decoding.update((count) => count + 1);
 				decoder.decode(next.chunk);
@@ -778,7 +783,7 @@ class DecoderTrack {
 			clearTimeout(timer);
 			this.#feed = undefined;
 			this.#encoded = [];
-			this.#fedUnder.clear();
+			this.#forget();
 		});
 	}
 
@@ -795,10 +800,27 @@ class DecoderTrack {
 		return now === undefined ? undefined : timestamp - now;
 	}
 
-	#learn(fed: { lead: number; ahead: number; at: number }): void {
+	#measure(key: number, timestamp: Time.Milli, ahead: number | undefined, queued: number): void {
 		const now = performance.now();
-		const slack = fed.ahead - (now - fed.at) * this.sync.clockRate;
-		this.#needed.push({ at: now, lead: Math.min(MAX_LEAD, fed.lead + SLACK - slack) });
+		const reorder = this.#newest === undefined ? 0 : Math.max(0, this.#newest - timestamp);
+		this.#newest = Math.max(this.#newest ?? timestamp, timestamp) as Time.Milli;
+		this.#queues.push({ at: now, queued });
+		while (this.#queues[0].at < now - QUEUE_WINDOW) this.#queues.shift();
+		let shortest = queued;
+		for (const seen of this.#queues) shortest = Math.min(shortest, seen.queued);
+		if (ahead !== undefined && ahead > 0 && queued <= shortest) this.#measured.set(key, { at: now, reorder });
+	}
+
+	#forget(): void {
+		this.#measured.clear();
+		this.#queues = [];
+		this.#newest = undefined;
+	}
+
+	#learn(fed: { at: number; reorder: number }): void {
+		const now = performance.now();
+		const took = (now - fed.at) * this.sync.clockRate;
+		this.#needed.push({ at: now, lead: Math.min(MAX_LEAD, took + SLACK + fed.reorder) });
 		while (this.#needed[0].at < now - LEAD_WINDOW) this.#needed.shift();
 		let lead: number = MIN_LEAD;
 		for (const needed of this.#needed) lead = Math.max(lead, needed.lead);
@@ -877,7 +899,7 @@ class DecoderTrack {
 			decoder.configure(config);
 			this.#drop("skipped", this.decoding.peek());
 			this.decoding.set(0);
-			this.#fedUnder.clear();
+			this.#forget();
 		};
 		effect.cleanup(() => {
 			this.#flush = undefined;
@@ -897,7 +919,8 @@ class DecoderTrack {
 		// The count also rises while a group carries on, whose queued frames the frames after them refer to, and
 		// fed as they arrived they would all be in the decoder by now anyway.
 		this.#feed?.(true);
-		this.#fedUnder.clear();
+		this.#measured.clear();
+		this.#newest = undefined;
 		this.timestamp.set(undefined);
 		this.#buffered.set([]);
 		this.sync.reset();
