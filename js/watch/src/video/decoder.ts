@@ -340,7 +340,9 @@ export class Decoder {
 				this.#elementFailed = true;
 				this.#viaElement.set(false);
 			},
-			elementLagged: () => {
+			elementLagged: (starved) => {
+				this.#elementLags.update((lags) => lags + 1);
+				if (!starved) return;
 				if (performance.now() - this.#elementEasedAt < ELEMENT_LEAD_RELAPSE) {
 					this.#elementHold = Math.min(ELEMENT_LEAD_HOLD_MAX, this.#elementHold * 2);
 					this.#elementFloor = Time.Milli.min(
@@ -348,7 +350,6 @@ export class Decoder {
 						Time.Milli.add(this.#elementLead.peek(), ELEMENT_LEAD_MARGIN),
 					);
 				}
-				this.#elementLags.update((lags) => lags + 1);
 				this.#elementLead.update((lead) =>
 					Time.Milli.min(ELEMENT_LEAD_MAX, Time.Milli.add(lead, ELEMENT_LEAD_STEP)),
 				);
@@ -488,7 +489,7 @@ interface DecoderTrackProps {
 	// Set to play through this element with Media Source Extensions rather than decode with WebCodecs.
 	element?: HTMLVideoElement;
 	elementFailed?: () => void;
-	elementLagged?: () => void;
+	elementLagged?: (starved: boolean) => void;
 }
 
 // `due` is when, in wall time, a frame waiting for its time should go in.
@@ -507,7 +508,7 @@ class DecoderTrack {
 	// Set by the owner once the element is on show, which then releases it instead of `close`.
 	keepElement = false;
 	#elementFailed: (() => void) | undefined;
-	#elementLagged: (() => void) | undefined;
+	#elementLagged: ((starved: boolean) => void) | undefined;
 
 	timestamp = new Signal<Time.Milli | undefined>(undefined);
 	frame = new Signal<VideoFrame | undefined>(undefined);
@@ -692,9 +693,9 @@ class DecoderTrack {
 							: undefined;
 					},
 					failed: () => this.#elementFailed?.(),
-					lagged: () => {
+					lagged: (starved) => {
 						this.lagged.update((count) => count + 1);
-						this.#elementLagged?.();
+						this.#elementLagged?.(starved);
 					},
 				})
 			: new VideoDecoder(init);

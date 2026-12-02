@@ -18,6 +18,9 @@ const TICK_MS = 50;
 const MAX_DRIFT = 1;
 const MIN_RATE = 0.75;
 const MAX_RATE = 1.25;
+// Catching up to the clock asks for at most this many frames a second more than the clock does: a decoder that keeps
+// up with a 4K120 stream has little to spare, and asked for 150 fps it stalls and falls further behind.
+const CATCH_UP_FPS = 6;
 const SEEK_GAP_MS = 500;
 // What stays buffered behind the playhead, and how often the rest is removed.
 const KEEP_BEHIND = 5;
@@ -28,6 +31,11 @@ const TRIM_EVERY = 100;
 const LAG_SHARE = 0.5;
 const LAG_SECONDS = 2;
 const LAG_REST_MS = 5000;
+// An element that lags with its playhead this far behind the clock most of the time has frames to spare and decodes too
+// slowly to show them, which a longer lead doesn't help. One that mostly kept to the clock, freezing now and then, ran
+// short of frames to decode ahead.
+const SLOW_BEHIND = 0.2;
+const STARVED_AHEAD = 0.1;
 // What a full buffer keeps behind the playhead.
 const QUOTA_KEEP = 2;
 
@@ -46,8 +54,8 @@ export type ElementDecoderProps = {
 	size: () => { width: number; height: number } | undefined;
 	/** Called when the element can't play the stream, after which the decoder is closed. */
 	failed: () => void;
-	/** Called each time the element fell behind and skipped to a keyframe. */
-	lagged: () => void;
+	/** Called each time the element fell behind and skipped to a keyframe; `starved` when it ran short of frames. */
+	lagged: (starved: boolean) => void;
 };
 
 function mime(codec: string): string {
@@ -119,6 +127,8 @@ export class ElementDecoder implements FrameDecoder {
 	// The frames shown as of a second ago, and for how many seconds the element has been showing too few.
 	#shown = 0;
 	#lagging = 0;
+	// How far the playhead sat behind the clock at each tick since the element started lagging.
+	#late: number[] = [];
 	#laggedAt = Number.NEGATIVE_INFINITY;
 	// Set to skip to the next keyframe, and then where that is, in seconds, until the clock gets there.
 	#jump = false;
@@ -406,6 +416,8 @@ export class ElementDecoder implements FrameDecoder {
 		this.#jump = false;
 		this.#resumeAt = undefined;
 		this.#holdAt = undefined;
+		this.#lagging = 0;
+		this.#late = [];
 		const buffer = this.#buffer;
 		if (!buffer || this.#source?.readyState !== "open") return;
 		try {
@@ -435,10 +447,18 @@ export class ElementDecoder implements FrameDecoder {
 		const playing = !video.paused && !video.seeking && this.#holdAt === undefined;
 		this.#lagging = playing && shown - this.#shown < due * LAG_SHARE ? this.#lagging + 1 : 0;
 		this.#shown = shown;
+		if (this.#lagging === 0) this.#late = [];
 		if (this.#lagging < LAG_SECONDS || performance.now() - this.#laggedAt < LAG_REST_MS) return false;
 		this.#lagging = 0;
 		this.#laggedAt = performance.now();
 		return true;
+	}
+
+	// Whether the lag just found was the element running short of frames rather than decoding too slowly.
+	#starved(): boolean {
+		const late = this.#late.sort((a, b) => a - b);
+		this.#late = [];
+		return late.length === 0 || late[late.length >> 1] < SLOW_BEHIND;
 	}
 
 	#seek(time: number, force = false): void {
@@ -466,7 +486,7 @@ export class ElementDecoder implements FrameDecoder {
 
 		if (this.#ticks % (1000 / TICK_MS) === 0 && this.#behind()) {
 			this.#jump = true;
-			this.#props.lagged();
+			this.#props.lagged(this.#starved());
 		}
 
 		const want = (now * 1000 - this.#base) / TIMESCALE;
@@ -475,6 +495,7 @@ export class ElementDecoder implements FrameDecoder {
 		if (this.#resumeAt !== undefined && rangeAt(buffered, this.#resumeAt) >= 0) {
 			this.#holdAt = this.#resumeAt;
 			this.#resumeAt = undefined;
+			this.#late = [];
 			this.#seek(this.#holdAt, true);
 		}
 		const at = video.currentTime;
@@ -499,6 +520,11 @@ export class ElementDecoder implements FrameDecoder {
 
 		const index = rangeAt(buffered, at);
 		const diff = want - at;
+		if (!video.seeking && index >= 0) {
+			// A playhead at the end of what's buffered waits for frames, however far behind the clock that leaves it.
+			this.#late.push(buffered.end(index) - at < STARVED_AHEAD ? 0 : diff);
+			if (this.#late.length > (LAG_SECONDS * 1000) / TICK_MS) this.#late.shift();
+		}
 		let rate = this.#props.sync.clockRate;
 		if (
 			diff > MAX_DRIFT ||
@@ -514,7 +540,7 @@ export class ElementDecoder implements FrameDecoder {
 			// Played out to a gap, which a skipped group leaves.
 			this.#seek(target);
 		} else {
-			rate = Math.min(MAX_RATE, Math.max(MIN_RATE, rate + diff));
+			rate = Math.min(MAX_RATE, Math.max(MIN_RATE, rate + Math.min(diff, (CATCH_UP_FPS * this.#nominal) / TIMESCALE)));
 		}
 		if (Math.abs(rate - video.playbackRate) > 0.004) video.playbackRate = rate;
 		if (video.paused) video.play().catch(() => {});
@@ -544,6 +570,8 @@ export class ElementDecoder implements FrameDecoder {
 			this.#jump = false;
 			this.#resumeAt = undefined;
 			this.#holdAt = undefined;
+			this.#lagging = 0;
+			this.#late = [];
 			this.#attach();
 			return;
 		}
