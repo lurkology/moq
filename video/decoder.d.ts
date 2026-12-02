@@ -48,6 +48,7 @@ type DecoderOutput = {
     held: Signal<number>;
     jitter: Signal<Time.Milli | undefined>;
     buffered: Signal<Container.BufferedRanges>;
+    element: Signal<HTMLVideoElement | undefined>;
 };
 /** Downloads video from a track and decodes it into {@link VideoFrame}s with WebCodecs. */
 export declare class Decoder {
@@ -57,6 +58,11 @@ export declare class Decoder {
     readonly sync: Sync;
     readonly out: Readonlys<DecoderOutput>;
     constructor(props: DecoderProps);
+    /**
+     * Play through a `<video>` element with Media Source Extensions from here on, for a painter that can't keep up
+     * with the frames WebCodecs decodes. Returns false when the stream can't be played that way.
+     */
+    preferElement(): boolean;
     close(): void;
     static supported: typeof supported;
 }
