@@ -117,7 +117,7 @@ export class Decoder {
 	// subscribed to. One value so a later source that reuses the track name still notifies:
 	// the name alone would compare equal, and the jitter effect would keep the previous catalog.
 	#pending = new Signal<{ track: string; catalog: Getter<Catalog.Root | undefined> } | undefined>(undefined);
-	readonly #identity: Computed<PlaybackIdentity | undefined>;
+	readonly #selection: Computed<{ track: string; identity: PlaybackIdentity } | undefined>;
 
 	#signals = new Effect();
 
@@ -137,9 +137,14 @@ export class Decoder {
 		this.source = props.source;
 		this.sync = props.sync;
 		this.#signals.cleanup(this.sync.register(this.out.jitter));
-		this.#identity = this.#signals.computed((effect) => {
+		this.#selection = this.#signals.computed((effect) => {
+			const track = effect.get(this.source.out.track);
 			const config = effect.get(this.source.out.config);
-			return config ? playbackIdentity(config) : undefined;
+			if (track === undefined || config === undefined) return undefined;
+			// The source sets the track and then its config, each on a microtask of its own: in between, the new
+			// name would subscribe with the old rendition's codec.
+			if (effect.get(this.source.out.available)[track] !== config) return this.#selection?.peek();
+			return { track, identity: playbackIdentity(config) };
 		});
 
 		this.#signals.run(this.#runJitter.bind(this));
@@ -167,19 +172,14 @@ export class Decoder {
 	}
 
 	#runPending(effect: Effect): void {
-		const values = effect.getAll([
-			this.in.enabled,
-			this.source.in.broadcast,
-			this.source.out.track,
-			this.#identity,
-		]);
+		const values = effect.getAll([this.in.enabled, this.source.in.broadcast, this.#selection]);
 		if (!values) {
 			// Close the active track when disabled (e.g. paused or not visible).
 			// The pending cleanup won't do this because it was already promoted to #active.
 			this.#active.set(undefined);
 			return;
 		}
-		const [_, broadcast, track, identity] = values;
+		const [_, broadcast, { track, identity }] = values;
 
 		// Honor a per-rendition `broadcast` override: subscribe on the resolved source
 		// broadcast instead of the catalog's own broadcast.
