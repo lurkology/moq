@@ -57,15 +57,14 @@ const DRIFT_REPEAT = Time.Milli(30000);
 // frame of the last `LEAD_WINDOW` needed to leave the decoder `SLACK` ahead of its time, which covers its pipeline
 // depth, its reordering (a B-frame queued behind a later picture goes in with less than the lead) and its slow
 // moments. It's measured in wall time from feed to output, since the clock moves while it settles, and only from
-// frames that found the decode queue as short as it gets in `QUEUE_WINDOW`: one fed behind a queue (the group a
-// subscription starts with, a settling clock releasing frames faster than real time, a decoder falling behind) waits
-// for the frames ahead of it, and learning that wait would feed more frames at once and queue them longer still.
-// Chromium's queue is empty whenever the codec has room, while Firefox's also counts the frames inside it.
+// frames the decoder took in at once, with nothing in its queue: one fed behind a queue (the group a subscription
+// starts with, a settling clock releasing frames faster than real time, a decoder falling behind) waits for the frames
+// ahead of it, and learning that wait would feed more frames at once and queue them longer still. The first frame
+// after a reset pays for setting the decoder up, so it doesn't count either.
 const SLACK = Time.Milli(50);
 const MIN_LEAD = Time.Milli(100);
 const MAX_LEAD = Time.Milli(1000);
 const LEAD_WINDOW = Time.Milli(3000);
-const QUEUE_WINDOW = Time.Milli(1000);
 // The longest a held frame waits before looking at the clock again, which a rewind or a jump moves.
 const FEED_RECHECK = Time.Milli(50);
 
@@ -397,7 +396,6 @@ class DecoderTrack {
 	// Each frame that measures the decoder, by timestamp: when it went in and how far it was reordered behind a later
 	// picture. And the lead those needed lately.
 	#measured = new Map<number, { at: number; reorder: number }>();
-	#queues: { at: number; queued: number }[] = [];
 	#newest: Time.Milli | undefined;
 	#needed: { at: number; lead: number }[] = [];
 	#lead: number = MIN_LEAD;
@@ -801,19 +799,15 @@ class DecoderTrack {
 	}
 
 	#measure(key: number, timestamp: Time.Milli, ahead: number | undefined, queued: number): void {
-		const now = performance.now();
-		const reorder = this.#newest === undefined ? 0 : Math.max(0, this.#newest - timestamp);
-		this.#newest = Math.max(this.#newest ?? timestamp, timestamp) as Time.Milli;
-		this.#queues.push({ at: now, queued });
-		while (this.#queues[0].at < now - QUEUE_WINDOW) this.#queues.shift();
-		let shortest = queued;
-		for (const seen of this.#queues) shortest = Math.min(shortest, seen.queued);
-		if (ahead !== undefined && ahead > 0 && queued <= shortest) this.#measured.set(key, { at: now, reorder });
+		const newest = this.#newest;
+		const reorder = newest === undefined ? 0 : Math.max(0, newest - timestamp);
+		this.#newest = Math.max(newest ?? timestamp, timestamp) as Time.Milli;
+		if (newest !== undefined && ahead !== undefined && ahead > 0 && queued === 0)
+			this.#measured.set(key, { at: performance.now(), reorder });
 	}
 
 	#forget(): void {
 		this.#measured.clear();
-		this.#queues = [];
 		this.#newest = undefined;
 	}
 
