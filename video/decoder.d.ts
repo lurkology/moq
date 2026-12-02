@@ -22,6 +22,17 @@ export interface Stats {
     /** Number of encoded bytes received. */
     bytesReceived: number;
 }
+/** Cumulative counts of the frames the decoder dropped, by why. */
+export interface Dropped {
+    /** Decoded after a newer frame was already shown. */
+    late: number;
+    /** Decoded a second or more behind the playhead, which skipped the rest of the group. */
+    behind: number;
+    /** Decoded far enough behind the audio, for long enough, that the rest of the group was skipped. */
+    drift: number;
+    /** Never decoded: the rest of a group a skip passed over, or held by the decoder when it was flushed. */
+    skipped: number;
+}
 type DecoderOutput = {
     frame: Signal<VideoFrame | undefined>;
     timestamp: Signal<Time.Milli | undefined>;
@@ -32,6 +43,9 @@ type DecoderOutput = {
     stalled: Signal<boolean>;
     stats: Signal<Stats | undefined>;
     lagged: Signal<number>;
+    dropped: Signal<Dropped>;
+    decoding: Signal<number>;
+    held: Signal<number>;
     jitter: Signal<Time.Milli | undefined>;
     buffered: Signal<Container.BufferedRanges>;
 };
