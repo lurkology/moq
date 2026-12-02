@@ -60,7 +60,8 @@ const DRIFT_REPEAT = Time.Milli(30000);
 // frames the decoder took in at once, with nothing in its queue: one fed behind a queue (the group a subscription
 // starts with, a settling clock releasing frames faster than real time, a decoder falling behind) waits for the frames
 // ahead of it, and learning that wait would feed more frames at once and queue them longer still. The first frame
-// after a reset pays for setting the decoder up, so it doesn't count either.
+// after a reset pays for setting the decoder up, so it doesn't count either. A frame that waited for its time and went
+// in late, behind a busy main thread, adds how late: that's time the decoder didn't get, which a longer lead gives.
 const SLACK = Time.Milli(50);
 const MIN_LEAD = Time.Milli(100);
 const MAX_LEAD = Time.Milli(1000);
@@ -371,7 +372,8 @@ interface DecoderTrackProps {
 	dropped: Signal<Dropped>;
 }
 
-type Encoded = { chunk: EncodedVideoChunk; group: number; timestamp: Time.Milli };
+// `due` is when, in wall time, a frame waiting for its time should go in.
+type Encoded = { chunk: EncodedVideoChunk; group: number; timestamp: Time.Milli; due?: number };
 
 class DecoderTrack {
 	sync: Sync;
@@ -395,7 +397,7 @@ class DecoderTrack {
 	#feed: ((all?: boolean) => void) | undefined;
 	// Each frame that measures the decoder, by timestamp: when it went in and how far it was reordered behind a later
 	// picture. And the lead those needed lately.
-	#measured = new Map<number, { at: number; reorder: number }>();
+	#measured = new Map<number, { at: number; reorder: number; late: number }>();
 	#newest: Time.Milli | undefined;
 	#needed: { at: number; lead: number }[] = [];
 	#lead: number = MIN_LEAD;
@@ -753,15 +755,16 @@ class DecoderTrack {
 		const feed = (all = false) => {
 			clearTimeout(timer);
 			timer = undefined;
+			const head = this.#encoded[0]?.due;
+			const late = head === undefined ? 0 : Math.max(0, performance.now() - head) * this.sync.clockRate;
 			while (this.#encoded.length > 0) {
 				if (decoder.state === "closed") return;
 				const next = this.#encoded[0];
 				const ahead = started ? this.#ahead(next.timestamp) : undefined;
 				if (!all && ahead !== undefined && ahead > this.#lead) {
-					timer = setTimeout(
-						() => feed(),
-						Math.min((ahead - this.#lead) / this.sync.clockRate, FEED_RECHECK),
-					);
+					const wait = (ahead - this.#lead) / this.sync.clockRate;
+					next.due = performance.now() + wait;
+					timer = setTimeout(() => feed(), Math.min(wait, FEED_RECHECK));
 					return;
 				}
 				this.#encoded.shift();
@@ -770,7 +773,13 @@ class DecoderTrack {
 					continue;
 				}
 				started = true;
-				this.#measure(next.chunk.timestamp, next.timestamp, all ? undefined : ahead, decoder.decodeQueueSize);
+				this.#measure(
+					next.chunk.timestamp,
+					next.timestamp,
+					all ? undefined : ahead,
+					decoder.decodeQueueSize,
+					late,
+				);
 				this.#fed(next.group, next.timestamp);
 				this.decoding.update((count) => count + 1);
 				decoder.decode(next.chunk);
@@ -798,12 +807,12 @@ class DecoderTrack {
 		return now === undefined ? undefined : timestamp - now;
 	}
 
-	#measure(key: number, timestamp: Time.Milli, ahead: number | undefined, queued: number): void {
+	#measure(key: number, timestamp: Time.Milli, ahead: number | undefined, queued: number, late: number): void {
 		const newest = this.#newest;
 		const reorder = newest === undefined ? 0 : Math.max(0, newest - timestamp);
 		this.#newest = Math.max(newest ?? timestamp, timestamp) as Time.Milli;
 		if (newest !== undefined && ahead !== undefined && ahead > 0 && queued === 0)
-			this.#measured.set(key, { at: performance.now(), reorder });
+			this.#measured.set(key, { at: performance.now(), reorder, late });
 	}
 
 	#forget(): void {
@@ -811,10 +820,10 @@ class DecoderTrack {
 		this.#newest = undefined;
 	}
 
-	#learn(fed: { at: number; reorder: number }): void {
+	#learn(fed: { at: number; reorder: number; late: number }): void {
 		const now = performance.now();
 		const took = (now - fed.at) * this.sync.clockRate;
-		this.#needed.push({ at: now, lead: Math.min(MAX_LEAD, took + SLACK + fed.reorder) });
+		this.#needed.push({ at: now, lead: Math.min(MAX_LEAD, took + SLACK + fed.reorder + fed.late) });
 		while (this.#needed[0].at < now - LEAD_WINDOW) this.#needed.shift();
 		let lead: number = MIN_LEAD;
 		for (const needed of this.#needed) lead = Math.max(lead, needed.lead);
