@@ -6,16 +6,16 @@ import * as u from "@moq/hang/container";
 import * as d from "@moq/hang/util";
 import * as f from "@moq/json";
 import * as p from "@moq/msf";
-import { CaptionsRenderer as m, VTTCue as h, parseText as ee } from "media-captions";
+import { CaptionsRenderer as m, VTTCue as h, parseText as g } from "media-captions";
 //#region src/base64.ts
-function g(e) {
+function _(e) {
 	let t = atob(e), n = new Uint8Array(t.length);
 	for (let e = 0; e < t.length; e++) n[e] = t.charCodeAt(e);
 	return n;
 }
 //#endregion
 //#region src/media.ts
-function _(e, t) {
+function v(e, t) {
 	if (e.get(t.broadcast.closed) !== void 0) return;
 	let n = t.broadcast.track(t.track).subscribe({
 		priority: t.priority,
@@ -28,7 +28,7 @@ function _(e, t) {
 		});
 	}), n;
 }
-async function v(e) {
+async function y(e) {
 	try {
 		return await e.next();
 	} catch (e) {
@@ -37,18 +37,18 @@ async function v(e) {
 		return;
 	}
 }
-var y = 250, te = 4e3, b = class {
+var b = 250, ee = 4e3, x = class {
 	count = new a(0);
-	#e = y;
+	#e = b;
 	ok() {
-		this.#e = y;
+		this.#e = b;
 	}
 	schedule(e, t) {
 		if (e.abort.aborted) return;
 		let n = this.#e;
-		this.#e = Math.min(n * 2, te), console.debug(`${t}: subscription over, subscribing again in ${n}ms`), e.timer(() => this.count.update((e) => e + 1), n);
+		this.#e = Math.min(n * 2, ee), console.debug(`${t}: subscription over, subscribing again in ${n}ms`), e.timer(() => this.count.update((e) => e + 1), n);
 	}
-}, x = 20, S = 100, ne = 2e3, re = 1e3, ie = .98, ae = .97, C = 50, oe = 3e4, se = 1e3, ce = .85, le = 5e3, ue = 500, de = 6e4, fe = 6e4, pe = 1e4, me = 80, he = class {
+}, te = 20, S = 100, ne = 2e3, re = 1e3, ie = .98, ae = .97, C = 50, oe = 3e4, se = 1e3, ce = .85, le = 5e3, ue = 500, de = 6e4, fe = 6e4, pe = 1e4, me = 80, he = class {
 	#e = new Float64Array(S);
 	#t = 0;
 	#n;
@@ -71,7 +71,7 @@ var y = 250, te = 4e3, b = class {
 		return this.#l = 0, e;
 	}
 	rebase(e) {
-		let t = Math.floor(e / x);
+		let t = Math.floor(e / te);
 		for (let e = 0; e < S; e++) {
 			let n = this.#e[e];
 			this.#e[e] = 0, this.#e[Math.max(0, e - t)] += n;
@@ -90,10 +90,10 @@ var y = 250, te = 4e3, b = class {
 	#d(e) {
 		let t = this.#i > se, n = t ? ce : ie;
 		for (let e = 0; e < S; e++) this.#e[e] *= n;
-		this.#e[Math.floor(Math.max(0, this.#t) / x)] += 1 - n;
+		this.#e[Math.floor(Math.max(0, this.#t) / te)] += 1 - n;
 		let r = 0;
 		for (let e = this.#e[0]; e < ae && r < 99;) e += this.#e[++r];
-		let i = (r + 2) * x, a = Math.min(ne, Math.max(300, Math.ceil(i / C) * C));
+		let i = (r + 2) * te, a = Math.min(ne, Math.max(300, Math.ceil(i / C) * C));
 		if (this.#o !== void 0 && e - this.#o >= fe && (this.#o = void 0, t || (this.#a = le)), a >= this.#i) {
 			a > se && !t && this.#o !== void 0 && (this.#a = Math.min(this.#a * 2, oe)), this.#i = a, this.#r = void 0;
 			return;
@@ -1372,7 +1372,7 @@ var sn = 3e4, cn = 250, ln = 1e3, un = r.Milli(10), G = class {
 	#o;
 	#s;
 	#c = new zt();
-	#l = new b();
+	#l = new x();
 	#u = new a(void 0);
 	#d = new a(0);
 	#f = 0;
@@ -1547,7 +1547,7 @@ var sn = 3e4, cn = 250, ln = 1e3, un = r.Milli(10), G = class {
 		let i = r.decoder, a = t.relativeBroadcast(e, r.broadcast);
 		if (!a) return;
 		this.#a.opened(), this.#s = void 0;
-		let o = _(e, {
+		let o = v(e, {
 			broadcast: a,
 			track: n,
 			priority: c.PRIORITY.audio,
@@ -1590,7 +1590,7 @@ var sn = 3e4, cn = 250, ln = 1e3, un = r.Milli(10), G = class {
 			i.configure(s);
 			let c = this.#O(), l;
 			for (;;) {
-				let t = await v(o);
+				let t = await y(o);
 				if ((t === void 0 || t.end !== void 0 || t.discontinuity !== (l ?? t.discontinuity)) && !await this.#k(e, i, s, c, c.flush()) || !t) break;
 				if (l = t.discontinuity, t.frame === void 0 || t.end !== void 0) {
 					this.#F(t) && (i.reset(), i.configure(s), c.reset());
@@ -1607,7 +1607,7 @@ var sn = 3e4, cn = 250, ln = 1e3, un = r.Milli(10), G = class {
 	}
 	#D(e, t, n) {
 		if (n.container.kind !== "cmaf") return;
-		let i = g(n.container.init), a = u.Cmaf.decodeInitSegment(i), o = n.description ? d.Hex.toBytes(n.description) : a.description, s = n.codec === "opus" && o ? d.Opus.preSkip(o) : 0;
+		let i = _(n.container.init), a = u.Cmaf.decodeInitSegment(i), o = n.description ? d.Hex.toBytes(n.description) : a.description, s = n.codec === "opus" && o ? d.Opus.preSkip(o) : 0;
 		this.#i.clear(s);
 		let c = n.codec === "opus" ? void 0 : n.description ? d.Hex.toBytes(n.description) : a.description, l = new u.Consumer(t, {
 			format: new u.Cmaf.Format(a),
@@ -1634,7 +1634,7 @@ var sn = 3e4, cn = 250, ln = 1e3, un = r.Milli(10), G = class {
 			t.configure(i);
 			let a = this.#O(), o;
 			for (;;) {
-				let n = await v(l);
+				let n = await y(l);
 				if ((n === void 0 || n.end !== void 0 || n.discontinuity !== (o ?? n.discontinuity)) && !await this.#k(e, t, i, a, a.flush()) || !n) break;
 				if (o = n.discontinuity, n.frame === void 0) {
 					this.#F(n) && (t.reset(), t.configure(i), a.reset());
@@ -1768,7 +1768,7 @@ async function dn(e) {
 	if (e.codec !== "opus") {
 		if (e.description) t = d.Hex.toBytes(e.description);
 		else if (e.container.kind === "cmaf") try {
-			t = u.Cmaf.decodeInitSegment(g(e.container.init)).description;
+			t = u.Cmaf.decodeInitSegment(_(e.container.init)).description;
 		} catch (t) {
 			return console.warn(`audio: malformed CMAF init segment for codec ${e.codec}`, t), !1;
 		}
@@ -1889,7 +1889,7 @@ function _n(e) {
 function vn(e) {
 	let t;
 	try {
-		t = e.initData ? g(e.initData) : void 0;
+		t = e.initData ? _(e.initData) : void 0;
 	} catch {
 		t = void 0;
 	}
@@ -2011,7 +2011,7 @@ var wn = [
 	#t = new a(void 0);
 	#n = new a(!1);
 	#r = new a(void 0);
-	#i = new b();
+	#i = new x();
 	#a;
 	constructor(e) {
 		if (e && "reload" in e) throw Error("Watch.Broadcast: `reload` was renamed to `announced`");
@@ -2224,27 +2224,27 @@ var Nn = class {
 		p.style.position = "absolute", p.style.inset = "0", p.style.pointerEvents = "none", i.appendChild(p), e.cleanup(() => p.remove());
 		let h = new m(p);
 		e.cleanup(() => h.destroy());
-		let ee = _(e, {
+		let g = v(e, {
 			broadcast: l,
 			track: a,
 			priority: c.PRIORITY.text,
 			maxAge: this.sync.out.maxAge
 		});
-		if (!ee) return;
-		let g = {
+		if (!g) return;
+		let _ = {
 			cues: [],
 			regions: /* @__PURE__ */ new Map(),
 			clears: []
-		}, v = () => h.changeTrack({
-			cues: [...g.cues],
-			regions: [...g.regions.values()]
-		}), y = () => {
+		}, y = () => h.changeTrack({
+			cues: [..._.cues],
+			regions: [..._.regions.values()]
+		}), b = () => {
 			let t = this.sync.now();
-			t !== void 0 && (h.currentTime = t / 1e3, An(g, (t - Dn) / 1e3) && v()), e.animate(y);
+			t !== void 0 && (h.currentTime = t / 1e3, An(_, (t - Dn) / 1e3) && y()), e.animate(b);
 		};
-		e.animate(y), e.spawn(async () => {
+		e.animate(b), e.spawn(async () => {
 			for (;;) {
-				let n = await ee.recvGroup().catch((e) => {
+				let n = await g.recvGroup().catch((e) => {
 					if (!(e instanceof t.Stream)) throw e;
 					console.debug("captions subscription ended", e);
 				});
@@ -2254,14 +2254,14 @@ var Nn = class {
 						for (;;) {
 							let e = await n.readFrame();
 							if (!e) break;
-							for (let t of d.decode(e.payload)) await this.#r(o.format, t, g);
+							for (let t of d.decode(e.payload)) await this.#r(o.format, t, _);
 						}
 					} catch (e) {
 						if (!(e instanceof t.Stream)) throw e;
 					} finally {
 						n.close();
 					}
-					v();
+					y();
 				});
 			}
 		});
@@ -2280,7 +2280,7 @@ var Nn = class {
 		if (r.length === 0) return;
 		let a;
 		try {
-			a = await ee(r, { type: "vtt" });
+			a = await g(r, { type: "vtt" });
 		} catch (e) {
 			console.warn("captions: failed to parse VTT cue", e);
 			return;
@@ -2440,7 +2440,7 @@ function Jn(e, t) {
 }
 //#endregion
 //#region src/video/decoder.ts
-var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), $n = r.Milli(150), er = r.Milli(1e3), tr = r.Milli(1e4), nr = r.Milli(3e4), rr = r.Milli(50), ir = r.Milli(100), ar = r.Milli(1e3), or = r.Milli(3e3), sr = r.Milli(1e3), cr = r.Milli(50), Q = class {
+var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), $n = r.Milli(150), er = r.Milli(1e3), tr = r.Milli(1e4), nr = r.Milli(3e4), rr = r.Milli(50), ir = r.Milli(100), ar = r.Milli(1e3), or = r.Milli(3e3), sr = r.Milli(50), Q = class {
 	in;
 	source;
 	sync;
@@ -2507,7 +2507,7 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			this.#t.set(void 0), this.#a(), this.#e.buffered.set([]);
 			return;
 		}
-		let s = new lr({
+		let s = new cr({
 			sync: this.sync,
 			broadcast: o,
 			track: i,
@@ -2577,8 +2577,8 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 	close() {
 		this.#a(), this.#i.close();
 	}
-	static supported = ur;
-}, lr = class {
+	static supported = lr;
+}, cr = class {
 	sync;
 	broadcast;
 	track;
@@ -2594,28 +2594,27 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 	#e = [];
 	#t;
 	#n = /* @__PURE__ */ new Map();
-	#r = [];
-	#i;
-	#a = [];
-	#o = ir;
+	#r;
+	#i = [];
+	#a = ir;
 	buffered = new a([]);
-	#s = new a([]);
-	#c = 0;
+	#o = new a([]);
+	#s = 0;
+	#c;
 	#l;
 	#u;
-	#d;
-	#f = new b();
+	#d = new x();
+	#f;
 	#p;
 	#m;
-	#h;
-	#g = -Infinity;
-	#_ = new i();
+	#h = -Infinity;
+	#g = new i();
 	constructor(e) {
-		this.sync = e.sync, this.broadcast = e.broadcast, this.track = e.track, this.config = e.config, this.catalog = e.catalog, this.stats = e.stats, this.lagged = e.lagged, this.dropped = e.dropped, this.#_.run(this.#v.bind(this));
+		this.sync = e.sync, this.broadcast = e.broadcast, this.track = e.track, this.config = e.config, this.catalog = e.catalog, this.stats = e.stats, this.lagged = e.lagged, this.dropped = e.dropped, this.#g.run(this.#_.bind(this));
 	}
-	#v(e) {
-		e.get(this.#f.count), this.#l = void 0, this.#u = void 0, this.#p = void 0, this.#m = void 0, this.#h = void 0, this.sync.settle();
-		let t = _(e, {
+	#_(e) {
+		e.get(this.#d.count), this.#c = void 0, this.#l = void 0, this.#f = void 0, this.#p = void 0, this.#m = void 0, this.sync.settle();
+		let t = v(e, {
 			broadcast: this.broadcast,
 			track: this.track,
 			priority: c.PRIORITY.video,
@@ -2627,20 +2626,20 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 				try {
 					this.decoding.update((e) => Math.max(0, e - 1));
 					let n = this.#n.get(t.timestamp);
-					n !== void 0 && (this.#n.delete(t.timestamp), this.#E(n));
-					let i = this.#c, a = r.Milli.fromMicro(t.timestamp);
+					n !== void 0 && (this.#n.delete(t.timestamp), this.#T(n));
+					let i = this.#s, a = r.Milli.fromMicro(t.timestamp);
 					if (a < (this.timestamp.peek() ?? 0)) {
-						this.#D("late");
+						this.#E("late");
 						return;
 					}
 					if (this.sync.out.reference.peek() === void 0) return;
-					if (this.#O(a)) {
-						this.#D("behind"), this.lagged.update((e) => e + 1), this.skipBacklog();
+					if (this.#D(a)) {
+						this.#E("behind"), this.lagged.update((e) => e + 1), this.skipBacklog();
 						return;
 					}
-					let o = this.#k(a);
+					let o = this.#O(a);
 					if (o) {
-						this.#D("drift"), o === "again" && this.lagged.update((e) => e + 1), this.skipBacklog();
+						this.#E("drift"), o === "again" && this.lagged.update((e) => e + 1), this.skipBacklog();
 						return;
 					}
 					this.frame.peek() === void 0 && this.frame.set(t.clone()), this.held.update((e) => e + 1);
@@ -2650,12 +2649,12 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					} finally {
 						this.held.update((e) => Math.max(0, e - 1));
 					}
-					if (!s || i !== this.#c) return;
+					if (!s || i !== this.#s) return;
 					if (a < (this.timestamp.peek() ?? 0)) {
-						this.#D("late");
+						this.#E("late");
 						return;
 					}
-					this.timestamp.set(a), this.#F(a), this.frame.update((e) => (e?.close(), t.clone()));
+					this.timestamp.set(a), this.#P(a), this.frame.update((e) => (e?.close(), t.clone()));
 				} finally {
 					t.close();
 				}
@@ -2666,15 +2665,15 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		});
 		e.cleanup(() => {
 			n.state !== "closed" && n.close();
-		}), this.#x(e, n), this.config.container.kind === "cmaf" ? this.#b(e, t, n) : this.#y(e, t, n);
+		}), this.#b(e, n), this.config.container.kind === "cmaf" ? this.#y(e, t, n) : this.#v(e, t, n);
 	}
-	#y(e, t, n) {
+	#v(e, t, n) {
 		let i = this.config.container.kind === "loc" ? new u.Loc.Format("video") : new u.Legacy.Format(this.config), a = new u.Consumer(t, {
 			format: i,
 			maxAge: this.sync.out.backlog
 		});
 		e.cleanup(() => a.close()), e.run((e) => {
-			let t = e.get(a.buffered), n = e.get(this.#s);
+			let t = e.get(a.buffered), n = e.get(this.#o);
 			this.buffered.update(() => u.mergeBufferedRanges(t, n));
 		});
 		let o = {
@@ -2685,13 +2684,13 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			optimizeForLatency: this.config.optimizeForLatency,
 			flip: !1
 		};
-		n.configure(o), this.#M(e, n, o);
+		n.configure(o), this.#j(e, n, o);
 		let s, c;
 		e.spawn(async () => {
 			for (;;) {
-				let e = await v(a);
+				let e = await y(a);
 				if (!e) break;
-				this.#N(e.discontinuity) && (s = void 0);
+				this.#M(e.discontinuity) && (s = void 0);
 				let { frame: t } = e;
 				if (!t) continue;
 				let i = c !== void 0 && e.group < c;
@@ -2700,31 +2699,31 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					bytesReceived: (e?.bytesReceived ?? 0) + t.payload.byteLength
 				})), i) continue;
 				let o = r.Milli.fromMicro(t.timestamp);
-				this.sync.received(o, "video"), this.#f.ok();
+				this.sync.received(o, "video"), this.#d.ok();
 				let l = new EncodedVideoChunk({
 					type: t.keyframe ? "key" : "delta",
 					data: t.payload,
 					timestamp: t.timestamp
 				});
-				if (s !== void 0 && e.continuous && this.#P(r.Milli.fromMicro(s), r.Milli.fromMicro(t.timestamp)), s = t.timestamp, n.state === "closed") break;
-				c = e.group, this.#S({
+				if (s !== void 0 && e.continuous && this.#N(r.Milli.fromMicro(s), r.Milli.fromMicro(t.timestamp)), s = t.timestamp, n.state === "closed") break;
+				c = e.group, this.#x({
 					chunk: l,
 					group: e.group,
 					timestamp: o
 				});
 			}
-			this.#f.schedule(e, `video ${this.track}`);
+			this.#d.schedule(e, `video ${this.track}`);
 		});
 	}
-	#b(e, t, n) {
+	#y(e, t, n) {
 		let i = this.config.container;
 		if (i.kind !== "cmaf") return;
-		let a = g(i.init), o = u.Cmaf.decodeInitSegment(a), s = this.config.description ? d.Hex.toBytes(this.config.description) : o.description, c = new u.Consumer(t, {
+		let a = _(i.init), o = u.Cmaf.decodeInitSegment(a), s = this.config.description ? d.Hex.toBytes(this.config.description) : o.description, c = new u.Consumer(t, {
 			format: new u.Cmaf.Format(o),
 			maxAge: this.sync.out.backlog
 		});
 		e.cleanup(() => c.close()), e.run((e) => {
-			let t = e.get(c.buffered), n = e.get(this.#s);
+			let t = e.get(c.buffered), n = e.get(this.#o);
 			this.buffered.update(() => u.mergeBufferedRanges(t, n));
 		});
 		let l = {
@@ -2735,13 +2734,13 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			optimizeForLatency: this.config.optimizeForLatency,
 			flip: !1
 		};
-		n.configure(l), this.#M(e, n, l);
+		n.configure(l), this.#j(e, n, l);
 		let f, p;
 		e.spawn(async () => {
 			for (;;) {
-				let e = await v(c);
+				let e = await y(c);
 				if (!e) break;
-				this.#N(e.discontinuity) && (f = void 0);
+				this.#M(e.discontinuity) && (f = void 0);
 				let { frame: t } = e;
 				if (!t) continue;
 				let i = p !== void 0 && e.group < p;
@@ -2750,8 +2749,8 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					bytesReceived: (e?.bytesReceived ?? 0) + t.payload.byteLength
 				})), i) continue;
 				let a = r.Milli.fromMicro(t.timestamp);
-				if (this.sync.received(a, "video"), this.#f.ok(), f !== void 0 && e.continuous && this.#P(r.Milli.fromMicro(f), r.Milli.fromMicro(t.timestamp)), f = t.timestamp, n.state === "closed") break;
-				p = e.group, this.#S({
+				if (this.sync.received(a, "video"), this.#d.ok(), f !== void 0 && e.continuous && this.#N(r.Milli.fromMicro(f), r.Milli.fromMicro(t.timestamp)), f = t.timestamp, n.state === "closed") break;
+				p = e.group, this.#x({
 					chunk: new EncodedVideoChunk({
 						type: t.keyframe ? "key" : "delta",
 						data: t.payload,
@@ -2761,134 +2760,128 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					timestamp: a
 				});
 			}
-			this.#f.schedule(e, `video ${this.track}`);
+			this.#d.schedule(e, `video ${this.track}`);
 		});
 	}
 	skipBacklog() {
-		if (this.#l === void 0) return;
-		let e = this.#l;
-		this.#u = e;
+		if (this.#c === void 0) return;
+		let e = this.#c;
+		this.#l = e;
 		let t = this.#e.filter((t) => t.group > e);
-		this.#D("skipped", this.#e.length - t.length), this.#e = t, this.#d?.(), this.#t?.();
+		this.#E("skipped", this.#e.length - t.length), this.#e = t, this.#u?.(), this.#t?.();
 	}
-	#x(e, t) {
+	#b(e, t) {
 		let n, r = !1;
-		this.#e = [], this.#T(), this.decoding.set(0);
+		this.#e = [], this.#w(), this.decoding.set(0);
 		let i = (e = !1) => {
 			for (clearTimeout(n), n = void 0; this.#e.length > 0;) {
 				if (t.state === "closed") return;
-				let a = this.#e[0], o = r ? this.#C(a.timestamp) : void 0;
-				if (!e && o !== void 0 && o > this.#o) {
-					n = setTimeout(() => i(), Math.min((o - this.#o) / this.sync.clockRate, cr));
+				let a = this.#e[0], o = r ? this.#S(a.timestamp) : void 0;
+				if (!e && o !== void 0 && o > this.#a) {
+					n = setTimeout(() => i(), Math.min((o - this.#a) / this.sync.clockRate, sr));
 					return;
 				}
-				if (this.#e.shift(), this.#j(a.group)) {
-					this.#D("skipped");
+				if (this.#e.shift(), this.#A(a.group)) {
+					this.#E("skipped");
 					continue;
 				}
-				r = !0, this.#w(a.chunk.timestamp, a.timestamp, e ? void 0 : o, t.decodeQueueSize), this.#A(a.group, a.timestamp), this.decoding.update((e) => e + 1), t.decode(a.chunk);
+				r = !0, this.#C(a.chunk.timestamp, a.timestamp, e ? void 0 : o, t.decodeQueueSize), this.#k(a.group, a.timestamp), this.decoding.update((e) => e + 1), t.decode(a.chunk);
 			}
 		};
 		this.#t = i, e.cleanup(() => {
-			clearTimeout(n), this.#t = void 0, this.#e = [], this.#T();
+			clearTimeout(n), this.#t = void 0, this.#e = [], this.#w();
 		});
 	}
-	#S(e) {
+	#x(e) {
 		this.#e.push(e), this.#t?.();
 	}
-	#C(e) {
+	#S(e) {
 		if (this.sync.out.instant.peek()) return;
 		let t = this.sync.now();
 		return t === void 0 ? void 0 : e - t;
 	}
-	#w(e, t, n, r) {
-		let i = performance.now(), a = this.#i === void 0 ? 0 : Math.max(0, this.#i - t);
-		for (this.#i = Math.max(this.#i ?? t, t), this.#r.push({
-			at: i,
-			queued: r
-		}); this.#r[0].at < i - sr;) this.#r.shift();
-		let o = r;
-		for (let e of this.#r) o = Math.min(o, e.queued);
-		n !== void 0 && n > 0 && r <= o && this.#n.set(e, {
-			at: i,
+	#C(e, t, n, r) {
+		let i = this.#r, a = i === void 0 ? 0 : Math.max(0, i - t);
+		this.#r = Math.max(i ?? t, t), i !== void 0 && n !== void 0 && n > 0 && r === 0 && this.#n.set(e, {
+			at: performance.now(),
 			reorder: a
 		});
 	}
-	#T() {
-		this.#n.clear(), this.#r = [], this.#i = void 0;
+	#w() {
+		this.#n.clear(), this.#r = void 0;
 	}
-	#E(e) {
+	#T(e) {
 		let t = performance.now(), n = (t - e.at) * this.sync.clockRate;
-		for (this.#a.push({
+		for (this.#i.push({
 			at: t,
 			lead: Math.min(ar, n + rr + e.reorder)
-		}); this.#a[0].at < t - or;) this.#a.shift();
+		}); this.#i[0].at < t - or;) this.#i.shift();
 		let r = ir;
-		for (let e of this.#a) r = Math.max(r, e.lead);
-		this.#o = r;
+		for (let e of this.#i) r = Math.max(r, e.lead);
+		this.#a = r;
 	}
-	#D(e, t = 1) {
+	#E(e, t = 1) {
 		t <= 0 || this.dropped.update((n) => ({
 			...n,
 			[e]: n[e] + t
 		}));
 	}
-	#O(e) {
+	#D(e) {
 		let t = this.sync.now();
-		if (t === void 0 || this.#u !== void 0 || this.#m === void 0 || e < this.#m) return !1;
+		if (t === void 0 || this.#l !== void 0 || this.#p === void 0 || e < this.#p) return !1;
 		let n = r.Milli.sub(t, e);
-		if (n < Zn) return this.#p = void 0, !1;
+		if (n < Zn) return this.#f = void 0, !1;
 		let i = r.Milli.now();
-		if (!this.#p) return this.#p = {
+		if (!this.#f) return this.#f = {
 			at: i,
 			lag: n
 		}, !1;
-		if (i - this.#p.at < Qn) return !1;
-		let a = this.#p.lag - n;
-		return this.#p = a > Qn / 2 ? {
+		if (i - this.#f.at < Qn) return !1;
+		let a = this.#f.lag - n;
+		return this.#f = a > Qn / 2 ? {
 			at: i,
 			lag: n
-		} : void 0, this.#p === void 0;
+		} : void 0, this.#f === void 0;
 	}
-	#k(e) {
+	#O(e) {
 		let t = this.sync.now();
-		if (t === void 0 || this.#u !== void 0 || this.#m === void 0 || e < this.#m) return;
+		if (t === void 0 || this.#l !== void 0 || this.#p === void 0 || e < this.#p) return;
 		let n = r.Milli.sub(t, e), i = r.Milli.now();
-		if (n < $n || i - this.#g < tr) {
-			this.#h = void 0;
+		if (n < $n || i - this.#h < tr) {
+			this.#m = void 0;
 			return;
 		}
-		if (!this.#h) {
-			this.#h = {
+		if (!this.#m) {
+			this.#m = {
 				at: i,
 				lag: n
 			};
 			return;
 		}
-		if (i - this.#h.at < er) return;
-		let a = (this.#h.lag - n) / (i - this.#h.at);
-		if (this.#h = void 0, a * 2 * er >= n) return;
-		let o = i - this.#g < nr;
-		return this.#g = i, o ? "again" : "once";
+		if (i - this.#m.at < er) return;
+		let a = (this.#m.lag - n) / (i - this.#m.at);
+		if (this.#m = void 0, a * 2 * er >= n) return;
+		let o = i - this.#h < nr;
+		return this.#h = i, o ? "again" : "once";
 	}
-	#A(e, t) {
-		this.#m === void 0 && this.#l !== void 0 && e !== this.#l && (this.#m = t), this.#l = e;
+	#k(e, t) {
+		this.#p === void 0 && this.#c !== void 0 && e !== this.#c && (this.#p = t), this.#c = e;
 	}
-	#j(e) {
-		return this.#u === void 0 ? !1 : e <= this.#u || (this.#u = void 0, !1);
+	#A(e) {
+		return this.#l === void 0 ? !1 : e <= this.#l || (this.#l = void 0, !1);
 	}
-	#M(e, t, n) {
-		this.#d = () => {
-			t.state === "configured" && (t.reset(), t.configure(n), this.#D("skipped", this.decoding.peek()), this.decoding.set(0), this.#T());
+	#j(e, t, n) {
+		this.#u = () => {
+			t.state === "configured" && (t.reset(), t.configure(n), this.#E("skipped", this.decoding.peek()), this.decoding.set(0), this.#w());
 		}, e.cleanup(() => {
-			this.#d = void 0;
+			this.#u = void 0;
 		});
 	}
-	#N(e) {
-		return e !== this.#c && (this.#c = e, this.#t?.(!0), this.#n.clear(), this.#i = void 0, this.timestamp.set(void 0), this.#s.set([]), this.sync.reset(), !0);
+	#M(e) {
+		return e !== this.#s && (this.#s = e, this.#t?.(!0), this.#n.clear(), this.#r = void 0, this.timestamp.set(void 0), this.#o.set([]), this.sync.reset(), !0);
 	}
-	#P(e, t) {
-		e > t || this.#s.mutate((n) => {
+	#N(e, t) {
+		e > t || this.#o.mutate((n) => {
 			for (let i of n) if (i.start <= t && i.end >= e) {
 				i.start = r.Milli.min(i.start, e), i.end = r.Milli.max(i.end, t);
 				return;
@@ -2899,8 +2892,8 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			}), n.sort((e, t) => e.start - t.start);
 		});
 	}
-	#F(e) {
-		this.#s.mutate((t) => {
+	#P(e) {
+		this.#o.mutate((t) => {
 			for (; t.length > 0;) {
 				if (t[0].end >= e) {
 					t[0].start = r.Milli.max(t[0].start, e);
@@ -2911,12 +2904,12 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		});
 	}
 	close() {
-		this.#_.close(), this.frame.update((e) => {
+		this.#g.close(), this.frame.update((e) => {
 			e?.close();
 		});
 	}
 };
-async function ur(e) {
+async function lr(e) {
 	if (!c.containerSupported(e.container)) {
 		let t = e.container.kind === "unknown" ? e.container.raw.kind : e.container.kind;
 		return console.warn(`video: ignoring rendition with unknown container: ${t}`), !1;
@@ -2924,7 +2917,7 @@ async function ur(e) {
 	let t;
 	if (e.description) t = d.Hex.toBytes(e.description);
 	else if (e.container.kind === "cmaf") try {
-		t = u.Cmaf.decodeInitSegment(g(e.container.init)).description;
+		t = u.Cmaf.decodeInitSegment(_(e.container.init)).description;
 	} catch (t) {
 		return console.warn(`video: malformed CMAF init segment for codec ${e.codec}`, t), !1;
 	}
@@ -2948,10 +2941,10 @@ async function ur(e) {
 	}
 	return !1;
 }
-Object.assign(ur, { [Ln]: Bn });
+Object.assign(lr, { [Ln]: Bn });
 //#endregion
 //#region src/video/render-worker.ts?worklet
-var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = globalThis.performance;\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance$1.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance$1.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance$1.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nconst performance = globalThis.performance;\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), fr = URL.createObjectURL(dr), pr = globalThis.performance, mr = /* @__PURE__ */ new WeakMap(), hr = new FinalizationRegistry((e) => e.terminate()), $ = class e {
+var ur = new Blob(["//#region src/video/backing.ts\nconst performance$1 = globalThis.performance;\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance$1.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance$1.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance$1.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nconst performance = globalThis.performance;\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), dr = URL.createObjectURL(ur), fr = globalThis.performance, pr = /* @__PURE__ */ new WeakMap(), mr = new FinalizationRegistry((e) => e.terminate()), $ = class e {
 	#e;
 	#t = !1;
 	#n = !1;
@@ -2961,25 +2954,25 @@ var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 	#o;
 	#s;
 	constructor(e) {
-		this.#e = new Worker(fr, { type: "module" });
+		this.#e = new Worker(dr, { type: "module" });
 		let t = e.transferControlToOffscreen();
 		this.#e.onerror = (e) => {
 			console.error("moq-watch: render worker failed", e.message), this.#n = !0, this.#t = !1, this.#r?.frame.close(), this.#r = void 0;
 		}, this.#e.onmessage = () => {
-			this.#t = !1, this.#i !== void 0 && this.#a?.(pr.now() - this.#i), this.#i = void 0;
+			this.#t = !1, this.#i !== void 0 && this.#a?.(fr.now() - this.#i), this.#i = void 0;
 			let e = this.#r;
 			this.#r = void 0, e && this.draw(e.frame, e.video, e.due);
 		}, this.#c({
 			type: "init",
 			canvas: t
-		}, [t]), hr.register(e, this.#e);
+		}, [t]), mr.register(e, this.#e);
 	}
 	static for(t) {
-		let n = mr.get(t);
+		let n = pr.get(t);
 		if (n) return n;
 		if (!(typeof Worker > "u" || typeof t.transferControlToOffscreen != "function")) try {
 			let n = new e(t);
-			return mr.set(t, n), n;
+			return pr.set(t, n), n;
 		} catch (e) {
 			console.warn("moq-watch: rendering on the main thread", e);
 			return;
@@ -3025,7 +3018,7 @@ var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 	#c(e, t = []) {
 		this.#e.postMessage(e, t);
 	}
-}, gr = globalThis.performance, _r = 16, vr = 60, yr = 10, br = 2, xr = .01, Sr = class {
+}, hr = globalThis.performance, gr = 16, _r = 60, vr = 10, yr = 2, br = .01, xr = class {
 	decoder;
 	in;
 	#e = {
@@ -3056,11 +3049,11 @@ var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 		}), this.#s.run(this.#d.bind(this)), this.#s.run(this.#u.bind(this)), this.#s.run(this.#f.bind(this)), this.#s.run(this.#l.bind(this));
 	}
 	#c(e) {
-		if (this.#i.push(e), this.#i.length < vr) return;
+		if (this.#i.push(e), this.#i.length < _r) return;
 		let t = this.#i.sort((e, t) => e - t)[this.#i.length >> 1];
 		this.#i = [];
-		let n = r.Milli(Math.round(t + _r)), i = this.#a.peek();
-		(i === void 0 || Math.abs(n - i) >= yr) && this.#a.set(n);
+		let n = r.Milli(Math.round(t + gr)), i = this.#a.peek();
+		(i === void 0 || Math.abs(n - i) >= vr) && this.#a.set(n);
 	}
 	#l(e) {
 		let t = e.getAll([this.#t, this.decoder.out.display]);
@@ -3114,11 +3107,11 @@ var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 		}, o;
 		try {
 			o = new IntersectionObserver(a, {
-				threshold: xr,
+				threshold: br,
 				rootMargin: t
 			});
 		} catch {
-			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: xr });
+			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: br });
 		}
 		i(), e.event(document, "visibilitychange", i), o.observe(n), e.cleanup(() => o.disconnect()), e.cleanup(() => this.#e.visible.set(!1));
 	}
@@ -3129,8 +3122,8 @@ var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 		if (!n) this.#p();
 		else if (n !== this.#r) for (this.#n.push({
 			frame: n.clone(),
-			due: gr.now()
-		}); this.#n.length > br;) this.#n.shift()?.frame.close();
+			due: hr.now()
+		}); this.#n.length > yr;) this.#n.shift()?.frame.close();
 		this.#r = n;
 		let a, o = () => {
 			if (a = void 0, !n) {
@@ -3169,7 +3162,7 @@ var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 			let r = Jn(e.canvas, n);
 			e.setTransform(...r.matrix), e.drawImage(t, 0, 0, r.source.width, r.source.height);
 		}
-		e.restore(), r !== void 0 && this.#c(gr.now() - r);
+		e.restore(), r !== void 0 && this.#c(hr.now() - r);
 	}
 	close() {
 		this.#p(), this.#e.frame.update((e) => {
@@ -3179,7 +3172,7 @@ var dr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 };
 //#endregion
 //#region src/video/source.ts
-function Cr(e) {
+function Sr(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) if (a.codedWidth && a.codedHeight) {
@@ -3195,7 +3188,7 @@ function Cr(e) {
 		return n.sort((e, t) => t.size - e.size), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.size - t.size), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function wr(e, t) {
+function Cr(e, t) {
 	return (n) => {
 		let r = [], i = [];
 		for (let [a, o] of n) {
@@ -3212,7 +3205,7 @@ function wr(e, t) {
 		return r.sort((e, t) => t.size - e.size), r.length > 0 ? r.map((e) => e.name) : i.length > 0 ? (i.sort((e, t) => e.size - t.size), [i[0].name]) : n.map(([e]) => e);
 	};
 }
-function Tr(e) {
+function wr(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) a.bitrate != null && a.bitrate <= e ? n.push({
@@ -3225,7 +3218,7 @@ function Tr(e) {
 		return n.sort((e, t) => t.bitrate - e.bitrate), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.bitrate - t.bitrate), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function Er(e) {
+function Tr(e) {
 	let t = e[0];
 	for (let n of e) {
 		let [, e] = n, [, r] = t, i = (e.codedWidth ?? 0) * (e.codedHeight ?? 0), a = (r.codedWidth ?? 0) * (r.codedHeight ?? 0);
@@ -3237,15 +3230,15 @@ function Er(e) {
 	}
 	return t[0];
 }
-function Dr(e) {
+function Er(e) {
 	let t = Object.entries(e).filter(([, e]) => !e.stalled);
 	if (t.length > 0) return Object.fromEntries(t);
 	let n = Object.entries(e);
 	if (n.length === 0) return {};
-	let r = Tr(0)(n), i = r.length === 1 ? r[0] : wr(0, 0)(n)[0];
+	let r = wr(0)(n), i = r.length === 1 ? r[0] : Cr(0, 0)(n)[0];
 	return { [i]: e[i] };
 }
-var Or = class {
+var Dr = class {
 	in;
 	#e = {
 		catalog: new a(void 0),
@@ -3314,7 +3307,7 @@ var Or = class {
 			e.set(this.#e.track, n.name), e.set(this.#e.config, r);
 			return;
 		}
-		let r = Dr(t);
+		let r = Er(t);
 		if (Object.keys(r).length === 0) return;
 		let i = n;
 		if (!n?.bitrate) {
@@ -3337,7 +3330,7 @@ var Or = class {
 		if (n.length === 0) return;
 		if (n.length === 1) return n[0][0];
 		let r = [];
-		if (t?.pixels != null && r.push(Cr(t.pixels)), (t?.width != null || t?.height != null) && r.push(wr(t.width, t.height)), t?.bitrate != null && r.push(Tr(t.bitrate)), r.length === 0) return Er(n);
+		if (t?.pixels != null && r.push(Sr(t.pixels)), (t?.width != null || t?.height != null) && r.push(Cr(t.width, t.height)), t?.bitrate != null && r.push(wr(t.bitrate)), r.length === 0) return Tr(n);
 		let i = r.map((e) => e(n)), a = i.map((e) => new Set(e));
 		for (let e of i[0]) if (a.every((t) => t.has(e))) return e;
 		console.warn("conflicting rendition filters, no rendition satisfies all criteria");
@@ -3345,7 +3338,7 @@ var Or = class {
 	close() {
 		this.#t.close();
 	}
-}, kr = class {
+}, Or = class {
 	in;
 	broadcast;
 	sync;
@@ -3379,7 +3372,7 @@ var Or = class {
 			target: o(e.target),
 			captions: o(e.captions)
 		}), this.broadcast = new Tn(this.in), this.#r.cleanup(() => this.broadcast.close());
-		let t = new Or({
+		let t = new Dr({
 			broadcast: this.broadcast,
 			target: this.in.target,
 			supported: Q.supported,
@@ -3412,7 +3405,7 @@ var Or = class {
 			volume: this.in.volume,
 			muted: this.in.muted,
 			paused: this.in.paused
-		}), this.renderer = new Sr({
+		}), this.renderer = new xr({
 			decoder: this.video,
 			canvas: this.in.canvas,
 			visible: this.in.visible
@@ -3444,6 +3437,6 @@ var Or = class {
 	}
 };
 //#endregion
-export { G as _, In as a, Ie as b, Mn as c, jn as d, J as f, pn as g, mn as h, Q as i, Y as l, wn as m, Or as n, Fn as o, Tn as p, Sr as r, Nn as s, kr as t, An as u, w as v, Se as y };
+export { G as _, In as a, Ie as b, Mn as c, jn as d, J as f, pn as g, mn as h, Q as i, Y as l, wn as m, Dr as n, Fn as o, Tn as p, xr as r, Nn as s, Or as t, An as u, w as v, Se as y };
 
-//# sourceMappingURL=player-DxxVgtP5.js.map
+//# sourceMappingURL=player-Cvr199Kw.js.map
