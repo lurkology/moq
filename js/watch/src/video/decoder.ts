@@ -24,7 +24,7 @@ import {
 	playbackIdentity,
 	supportCacheKey,
 } from "./config";
-import { ElementDecoder, type FrameDecoder } from "./element-decoder";
+import { ElementDecoder, type FrameDecoder, fragments } from "./element-decoder";
 import { caughtUp, renditionJitter, switchJitter } from "./playhead";
 import { rotateVideoDimensions } from "./presentation";
 import type { Source } from "./source";
@@ -686,6 +686,7 @@ class DecoderTrack {
 			? new ElementDecoder(init, {
 					sync: this.sync,
 					element: this.element,
+					init: this.config.container.kind === "cmaf" ? base64ToBytes(this.config.container.init) : new Uint8Array(),
 					size: () => {
 						const config = this.catalog.peek()?.video?.renditions?.[this.track];
 						return config?.codedWidth && config.codedHeight
@@ -805,8 +806,19 @@ class DecoderTrack {
 		const init = Container.Cmaf.decodeInitSegment(initSegment);
 		const description = this.config.description ? Util.Hex.toBytes(this.config.description) : init.description;
 
+		const cmaf = new Container.Cmaf.Format(init);
+		// An element plays the fragments themselves, so each stays with the first frame read out of it.
+		const whole = new WeakMap<Uint8Array, Uint8Array>();
 		const consumer = new Container.Consumer(sub, {
-			format: new Container.Cmaf.Format(init),
+			format: this.element
+				? {
+						decode: (fragment) => {
+							const frames = cmaf.decode(fragment);
+							if (frames[0]) whole.set(frames[0].payload, fragment);
+							return frames;
+						},
+					}
+				: cmaf,
 			maxAge: this.sync.out.backlog,
 		});
 		effect.cleanup(() => consumer.close());
@@ -870,15 +882,15 @@ class DecoderTrack {
 
 				if (decoder.state === "closed") break;
 				latest = next.group;
-				this.#enqueue({
-					chunk: new EncodedVideoChunk({
-						type: frame.keyframe ? "key" : "delta",
-						data: frame.payload,
-						timestamp: frame.timestamp,
-					}),
-					group: next.group,
-					timestamp,
+				const chunk = new EncodedVideoChunk({
+					type: frame.keyframe ? "key" : "delta",
+					data: frame.payload,
+					timestamp: frame.timestamp,
+					duration: frame.duration,
 				});
+				const fragment = whole.get(frame.payload);
+				if (fragment) fragments.set(chunk, fragment);
+				this.#enqueue({ chunk, group: next.group, timestamp });
 			}
 			this.#retry.schedule(effect, `video ${this.track}`);
 		});

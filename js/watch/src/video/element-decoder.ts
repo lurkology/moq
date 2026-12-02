@@ -1,5 +1,14 @@
+import type * as Catalog from "@moq/hang/catalog";
 import type { Sync } from "../sync";
-import { av1Config, avcSample, fragment, initSegment, type Sample, TIMESCALE } from "./fmp4";
+
+/** Timestamps and durations are in microseconds, like WebCodecs'. */
+const TIMESCALE = 1_000_000;
+
+/**
+ * The fragment a chunk was read out of, for an ElementDecoder, which plays fragments as the publisher made them.
+ * One that holds several frames goes by its first.
+ */
+export const fragments = new WeakMap<EncodedVideoChunk, Uint8Array>();
 
 const PLACEHOLDER = 2;
 
@@ -43,18 +52,14 @@ const SETTLE_MS = 1000;
 // What a full buffer keeps behind the playhead.
 const QUOTA_KEEP = 2;
 
-type Op = { append: Uint8Array } | { remove: [number, number] };
-type Held = { data: Uint8Array; keyframe: boolean; pts: number; dts?: number };
-
-// How many frames H.264 may put between a picture and the one shown right after it: three B-frames in a pyramid,
-// x264's default. A decode time is the smallest presentation time not handed out yet, which shows up within this
-// many frames. AV1 sends its frames in the order they show.
-const AVC_REORDER = 3;
+type Op = { append: Uint8Array } | { remove: [number, number] } | { offset: number };
 
 export type ElementDecoderProps = {
 	sync: Sync;
 	element: HTMLVideoElement;
-	/** The picture's size, for the placeholder frames and the track header; the decoder reads the real one. */
+	/** The rendition's init segment, which its fragments follow. */
+	init: Uint8Array;
+	/** The picture's size, for the placeholder frames; the decoder reads the real one. */
 	size: () => { width: number; height: number } | undefined;
 	/** Called when the element can't play the stream, after which the decoder is closed. */
 	failed: () => void;
@@ -63,8 +68,7 @@ export type ElementDecoderProps = {
 };
 
 function mime(codec: string): string {
-	// Parameter sets go in the sample entry here, which is avc1.
-	return `video/mp4; codecs="${codec.startsWith("avc3.") ? `avc1.${codec.slice(5)}` : codec}"`;
+	return `video/mp4; codecs="${codec}"`;
 }
 
 function rangeAt(ranges: TimeRanges, time: number): number {
@@ -80,10 +84,10 @@ function rangeAt(ranges: TimeRanges, time: number): number {
  *
  * A browser that can't paint WebCodecs frames fast enough can still play the stream itself: Firefox turns every
  * VideoFrame read into a whole-frame conversion, about 21 ms at 4K whatever is read and however, while its own
- * pipeline composites the same stream at the display's rate. Frames are muxed into fragmented MP4 one sample at a
- * time and the element's playhead is steered to the shared clock, so audio and captions keep their timing. Each
- * frame fed comes straight out as a placeholder VideoFrame, which the pipeline times and counts as it does a decoded
- * one; the element shows the picture.
+ * pipeline composites the same stream at the display's rate. That takes a rendition published as fragmented MP4,
+ * whose fragments go to the element as they came, and the element's playhead is steered to the shared clock, so
+ * audio and captions keep their timing. Each frame fed comes straight out as a placeholder VideoFrame, which the
+ * pipeline times and counts as it does a decoded one; the element shows the picture.
  */
 export class ElementDecoder implements FrameDecoder {
 	state: CodecState = "unconfigured";
@@ -102,26 +106,12 @@ export class ElementDecoder implements FrameDecoder {
 	#ticks = 0;
 
 	#codec = "";
-	#description?: Uint8Array;
-	// The avcC or av1C of the init segment last appended.
-	#config?: Uint8Array;
+	// Whether the buffer has its timestamp offset and the init segment, which a new timeline or media source takes again.
+	#primed = false;
 	#needKey = true;
-	// The newest samples in decode order, which wait for the ones that tell their decode time and duration, and
-	// their presentation times that no sample has taken as its decode time yet, ascending.
-	#held: Held[] = [];
-	#times: number[] = [];
-	#lastDts = Number.NEGATIVE_INFINITY;
-	// The samples of the fragment being put together, and the latest presentation time appended. A browser drops
-	// what's buffered where a new fragment overlaps it, and a B-frame shows between frames that went in before it,
-	// so the frames that show out of order go in as one fragment: each starts at a frame that shows after all so far.
-	#fragment: Sample[] = [];
-	#newest = Number.NEGATIVE_INFINITY;
-	// How far decode times sit ahead of the presentation times they're drawn from, so none comes after its own
-	// frame's: the reorder depth in frames, measured once the first ones tell the frame rate.
-	#shift?: number;
+	// Media time zero on the element's timeline, in microseconds.
 	#base?: number;
 	#nominal = TIMESCALE / 60;
-	#sequence = 0;
 	// Where each buffered group starts, in seconds: removing part of one takes the rest of it too.
 	#keyframes: number[] = [];
 	// Bumped by a reset, so placeholders of frames it dropped don't come out.
@@ -151,9 +141,9 @@ export class ElementDecoder implements FrameDecoder {
 		element.disableRemotePlayback = true;
 	}
 
-	static supported(config: { codec: string }): boolean {
+	static supported(config: { codec: string; container: Catalog.Container }): boolean {
 		if (typeof MediaSource === "undefined" || typeof document === "undefined") return false;
-		if (!/^(av01|avc1|avc3)\./.test(config.codec)) return false;
+		if (config.container.kind !== "cmaf") return false;
 		return MediaSource.isTypeSupported(mime(config.codec));
 	}
 
@@ -167,13 +157,6 @@ export class ElementDecoder implements FrameDecoder {
 	configure(config: VideoDecoderConfig): void {
 		if (this.state === "closed") return;
 		this.#codec = config.codec;
-		const description = config.description;
-		this.#description =
-			description === undefined
-				? undefined
-				: ArrayBuffer.isView(description)
-					? new Uint8Array(description.buffer, description.byteOffset, description.byteLength)
-					: new Uint8Array(description);
 		this.state = "configured";
 		if (!this.#source) this.#attach();
 	}
@@ -210,9 +193,7 @@ export class ElementDecoder implements FrameDecoder {
 
 	decode(chunk: EncodedVideoChunk): void {
 		if (this.state !== "configured") return;
-		const data = new Uint8Array(chunk.byteLength);
-		chunk.copyTo(data);
-		this.#push(data, chunk.type === "key", chunk.timestamp);
+		this.#push(fragments.get(chunk), chunk.type === "key", chunk.timestamp, chunk.duration);
 
 		const generation = this.#generation;
 		const timestamp = chunk.timestamp;
@@ -232,115 +213,32 @@ export class ElementDecoder implements FrameDecoder {
 		});
 	}
 
-	#push(payload: Uint8Array, keyframe: boolean, pts: number): void {
+	#push(fragment: Uint8Array | undefined, keyframe: boolean, pts: number, duration: number | null): void {
 		if (this.#needKey && !keyframe) return;
-
-		let data = payload;
-		let config = this.#description;
-		if (this.#codec.startsWith("av01.")) {
-			if (!config && keyframe && !this.#config) config = av1Config(this.#codec, payload);
-		} else if (!config) {
-			const avc = avcSample(payload);
-			data = avc.sample;
-			if (keyframe) config = avc.config;
-		}
-		if (!this.#config && !config) return;
-
 		if (this.#base === undefined || pts < this.#base) {
 			// Nothing buffered is on the new timeline.
 			if (this.#base !== undefined) this.#clear();
 			if (!keyframe) return;
 			this.#base = pts - PAD;
+			this.#primed = false;
 		}
 		this.#needKey = false;
-
-		// A keyframe behind what's been handed out is a publisher that rewound, which starts over at its own time.
-		if (keyframe && pts - (this.#shift ?? 0) < this.#lastDts) this.#flush();
-		if (config && !same(config, this.#config)) {
-			// What's held was coded under the old parameter sets, so it goes in ahead of the new ones.
-			this.#flush();
-			this.#config = config;
-			const size = this.#props.size();
-			this.#ops.push({
-				append: initSegment({
-					type: this.#codec.startsWith("av01.") ? "av01" : "avc1",
-					config,
-					width: size?.width ?? 1920,
-					height: size?.height ?? 1080,
-				}),
-			});
-		}
-		this.#held.push({ data, keyframe, pts });
-		let at = this.#times.length;
-		while (at > 0 && this.#times[at - 1] > pts) at--;
-		this.#times.splice(at, 0, pts);
-
-		const reorder = this.#codec.startsWith("av01.") ? 0 : AVC_REORDER;
-		const timed = this.#held[this.#held.length - 1 - reorder];
-		if (timed) {
-			if (this.#shift === undefined) {
-				let gap = this.#nominal;
-				for (let i = 1; i < this.#times.length; i++) {
-					const between = this.#times[i] - this.#times[i - 1];
-					if (between > 0) gap = Math.min(gap, between);
-				}
-				this.#shift = reorder * gap;
-			}
-			timed.dts = Math.max(this.#lastDts + 1, (this.#times.shift() ?? pts) - this.#shift);
-			this.#lastDts = timed.dts;
-		}
-		for (;;) {
-			const [first, next] = this.#held;
-			if (first?.dts === undefined || next?.dts === undefined) break;
-			this.#held.shift();
-			const duration = next.dts - first.dts;
-			// Longer than this is a hole in the stream, which stays one in the buffer.
-			if (duration < TIMESCALE / 2) this.#nominal = duration;
-			this.#append(first, first.dts, Math.min(duration, this.#nominal));
-		}
-	}
-
-	// Appends what's held at the frame rate so far, for when nothing after it will tell its timing.
-	#flush(): void {
-		for (const sample of this.#held) {
-			const dts = sample.dts ?? Math.max(this.#lastDts + this.#nominal, sample.pts - (this.#shift ?? 0));
-			this.#lastDts = dts;
-			this.#append(sample, dts, this.#nominal);
-		}
-		this.#held = [];
-		this.#times = [];
-		this.#lastDts = Number.NEGATIVE_INFINITY;
-		this.#write();
-		this.#newest = Number.NEGATIVE_INFINITY;
-	}
-
-	#write(): void {
-		if (this.#fragment.length === 0) return;
-		this.#ops.push({ append: fragment(++this.#sequence, this.#fragment) });
-		this.#fragment = [];
-		this.#pump();
-	}
-
-	#append(sample: Held, dts: number, duration: number): void {
-		const base = this.#base ?? 0;
-		if (sample.keyframe) {
-			this.#keyframes.push((sample.pts - base) / TIMESCALE);
+		if (duration) this.#nominal = duration;
+		if (keyframe) {
+			const at = (pts - this.#base) / TIMESCALE;
+			this.#keyframes.push(at);
 			if (this.#jump) {
 				this.#jump = false;
-				this.#resumeAt = (sample.pts - base) / TIMESCALE;
+				this.#resumeAt = at;
 			}
 		}
-		if (sample.keyframe || sample.pts > this.#newest) this.#write();
-		this.#newest = Math.max(this.#newest, sample.pts);
-		this.#fragment.push({
-			data: sample.data,
-			keyframe: sample.keyframe,
-			dts: dts - base,
-			pts: sample.pts - base,
-			duration,
-		});
-		// Nothing shows out of order in AV1, so a frame needn't wait for the next to close its fragment.
-		if (this.#codec.startsWith("av01.")) this.#write();
+		if (!fragment) return;
+		if (!this.#primed) {
+			this.#primed = true;
+			this.#ops.push({ offset: -this.#base / TIMESCALE }, { append: this.#props.init });
+		}
+		this.#ops.push({ append: fragment });
+		this.#pump();
 	}
 
 	// One operation runs on a source buffer at a time. Appends that queued up behind one go in together.
@@ -350,6 +248,11 @@ export class ElementDecoder implements FrameDecoder {
 		const op = this.#ops.shift();
 		if (!op) return;
 		try {
+			if ("offset" in op) {
+				buffer.timestampOffset = op.offset;
+				this.#pump();
+				return;
+			}
 			if ("remove" in op) {
 				const [start, end] = op.remove;
 				if (end > start) buffer.remove(start, end);
@@ -412,11 +315,7 @@ export class ElementDecoder implements FrameDecoder {
 	#clear(): void {
 		this.#ops = [];
 		this.#keyframes = [];
-		this.#held = [];
-		this.#times = [];
-		this.#lastDts = Number.NEGATIVE_INFINITY;
-		this.#fragment = [];
-		this.#newest = Number.NEGATIVE_INFINITY;
+		this.#primed = false;
 		this.#needKey = true;
 		this.#jump = false;
 		this.#resumeAt = undefined;
@@ -566,12 +465,7 @@ export class ElementDecoder implements FrameDecoder {
 			this.#rebuilt = true;
 			this.#ops = [];
 			this.#keyframes = [];
-			this.#held = [];
-			this.#times = [];
-			this.#lastDts = Number.NEGATIVE_INFINITY;
-			this.#fragment = [];
-			this.#newest = Number.NEGATIVE_INFINITY;
-			this.#config = undefined;
+			this.#primed = false;
 			this.#needKey = true;
 			this.#jump = false;
 			this.#resumeAt = undefined;
@@ -597,10 +491,4 @@ export class ElementDecoder implements FrameDecoder {
 		this.#props.element.pause();
 		if (this.#url) URL.revokeObjectURL(this.#url);
 	}
-}
-
-function same(a: Uint8Array, b: Uint8Array | undefined): boolean {
-	if (!b || a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-	return true;
 }
