@@ -411,6 +411,8 @@ class DecoderTrack {
 	// The last discontinuity count seen from the container consumer; doubles as a generation
 	// so in-flight decodes from before a rewind can be dropped on output.
 	#discontinuity = 0;
+	// The generation each frame in the decoder went in under, by timestamp.
+	#fedIn = new Map<number, number>();
 
 	// The newest group handed to the decoder, and the group a skip drops frames up to.
 	#group: number | undefined;
@@ -469,9 +471,14 @@ class DecoderTrack {
 						this.#learn(measured);
 					}
 
-					// The generation this frame was decoded in. If a rewind bumps it while we wait
-					// below, this frame belongs to the reneged timeline and must be dropped.
-					const generation = this.#discontinuity;
+					// The generation this frame went into the decoder in. A frame from before a rewind belongs to the
+					// reneged timeline: it was decoded for the frames after it to refer to, but must not be shown.
+					const generation = this.#fedIn.get(frame.timestamp) ?? this.#discontinuity;
+					this.#fedIn.delete(frame.timestamp);
+					if (generation !== this.#discontinuity) {
+						this.#drop("skipped");
+						return;
+					}
 
 					const timestamp = Time.Milli.fromMicro(frame.timestamp as Time.Micro);
 					if (timestamp < (this.timestamp.peek() ?? 0)) {
@@ -781,6 +788,7 @@ class DecoderTrack {
 					late,
 				);
 				this.#fed(next.group, next.timestamp);
+				this.#fedIn.set(next.chunk.timestamp, this.#discontinuity);
 				this.decoding.update((count) => count + 1);
 				decoder.decode(next.chunk);
 			}
@@ -817,6 +825,7 @@ class DecoderTrack {
 
 	#forget(): void {
 		this.#measured.clear();
+		this.#fedIn.clear();
 		this.#newest = undefined;
 	}
 
@@ -918,10 +927,10 @@ class DecoderTrack {
 	// if a rewind was handled.
 	#onDiscontinuity(count: number): boolean {
 		if (count === this.#discontinuity) return false;
-		this.#discontinuity = count;
 		// The count also rises while a group carries on, whose queued frames the frames after them refer to, and
-		// fed as they arrived they would all be in the decoder by now anyway.
+		// fed as they arrived they would all be in the decoder by now anyway. They go in under the old generation.
 		this.#feed?.(true);
+		this.#discontinuity = count;
 		this.#measured.clear();
 		this.#newest = undefined;
 		this.timestamp.set(undefined);
