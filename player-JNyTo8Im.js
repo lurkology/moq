@@ -2600,20 +2600,21 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 	buffered = new a([]);
 	#o = new a([]);
 	#s = 0;
-	#c;
+	#c = /* @__PURE__ */ new Map();
 	#l;
 	#u;
-	#d = new x();
-	#f;
+	#d;
+	#f = new x();
 	#p;
 	#m;
-	#h = -Infinity;
-	#g = new i();
+	#h;
+	#g = -Infinity;
+	#_ = new i();
 	constructor(e) {
-		this.sync = e.sync, this.broadcast = e.broadcast, this.track = e.track, this.config = e.config, this.catalog = e.catalog, this.stats = e.stats, this.lagged = e.lagged, this.dropped = e.dropped, this.#g.run(this.#_.bind(this));
+		this.sync = e.sync, this.broadcast = e.broadcast, this.track = e.track, this.config = e.config, this.catalog = e.catalog, this.stats = e.stats, this.lagged = e.lagged, this.dropped = e.dropped, this.#_.run(this.#v.bind(this));
 	}
-	#_(e) {
-		e.get(this.#d.count), this.#c = void 0, this.#l = void 0, this.#f = void 0, this.#p = void 0, this.#m = void 0, this.sync.settle();
+	#v(e) {
+		e.get(this.#f.count), this.#l = void 0, this.#u = void 0, this.#p = void 0, this.#m = void 0, this.#h = void 0, this.sync.settle();
 		let t = v(e, {
 			broadcast: this.broadcast,
 			track: this.track,
@@ -2626,20 +2627,25 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 				try {
 					this.decoding.update((e) => Math.max(0, e - 1));
 					let n = this.#n.get(t.timestamp);
-					n !== void 0 && (this.#n.delete(t.timestamp), this.#T(n));
-					let i = this.#s, a = r.Milli.fromMicro(t.timestamp);
+					n !== void 0 && (this.#n.delete(t.timestamp), this.#E(n));
+					let i = this.#c.get(t.timestamp) ?? this.#s;
+					if (this.#c.delete(t.timestamp), i !== this.#s) {
+						this.#D("skipped");
+						return;
+					}
+					let a = r.Milli.fromMicro(t.timestamp);
 					if (a < (this.timestamp.peek() ?? 0)) {
-						this.#E("late");
+						this.#D("late");
 						return;
 					}
 					if (this.sync.out.reference.peek() === void 0) return;
-					if (this.#D(a)) {
-						this.#E("behind"), this.lagged.update((e) => e + 1), this.skipBacklog();
+					if (this.#O(a)) {
+						this.#D("behind"), this.lagged.update((e) => e + 1), this.skipBacklog();
 						return;
 					}
-					let o = this.#O(a);
+					let o = this.#k(a);
 					if (o) {
-						this.#E("drift"), o === "again" && this.lagged.update((e) => e + 1), this.skipBacklog();
+						this.#D("drift"), o === "again" && this.lagged.update((e) => e + 1), this.skipBacklog();
 						return;
 					}
 					this.frame.peek() === void 0 && this.frame.set(t.clone()), this.held.update((e) => e + 1);
@@ -2651,10 +2657,10 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					}
 					if (!s || i !== this.#s) return;
 					if (a < (this.timestamp.peek() ?? 0)) {
-						this.#E("late");
+						this.#D("late");
 						return;
 					}
-					this.timestamp.set(a), this.#P(a), this.frame.update((e) => (e?.close(), t.clone()));
+					this.timestamp.set(a), this.#F(a), this.frame.update((e) => (e?.close(), t.clone()));
 				} finally {
 					t.close();
 				}
@@ -2665,9 +2671,9 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		});
 		e.cleanup(() => {
 			n.state !== "closed" && n.close();
-		}), this.#b(e, n), this.config.container.kind === "cmaf" ? this.#y(e, t, n) : this.#v(e, t, n);
+		}), this.#x(e, n), this.config.container.kind === "cmaf" ? this.#b(e, t, n) : this.#y(e, t, n);
 	}
-	#v(e, t, n) {
+	#y(e, t, n) {
 		let i = this.config.container.kind === "loc" ? new u.Loc.Format("video") : new u.Legacy.Format(this.config), a = new u.Consumer(t, {
 			format: i,
 			maxAge: this.sync.out.backlog
@@ -2684,13 +2690,13 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			optimizeForLatency: this.config.optimizeForLatency,
 			flip: !1
 		};
-		n.configure(o), this.#j(e, n, o);
+		n.configure(o), this.#M(e, n, o);
 		let s, c;
 		e.spawn(async () => {
 			for (;;) {
 				let e = await y(a);
 				if (!e) break;
-				this.#M(e.discontinuity) && (s = void 0);
+				this.#N(e.discontinuity) && (s = void 0);
 				let { frame: t } = e;
 				if (!t) continue;
 				let i = c !== void 0 && e.group < c;
@@ -2699,23 +2705,23 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					bytesReceived: (e?.bytesReceived ?? 0) + t.payload.byteLength
 				})), i) continue;
 				let o = r.Milli.fromMicro(t.timestamp);
-				this.sync.received(o, "video"), this.#d.ok();
+				this.sync.received(o, "video"), this.#f.ok();
 				let l = new EncodedVideoChunk({
 					type: t.keyframe ? "key" : "delta",
 					data: t.payload,
 					timestamp: t.timestamp
 				});
-				if (s !== void 0 && e.continuous && this.#N(r.Milli.fromMicro(s), r.Milli.fromMicro(t.timestamp)), s = t.timestamp, n.state === "closed") break;
-				c = e.group, this.#x({
+				if (s !== void 0 && e.continuous && this.#P(r.Milli.fromMicro(s), r.Milli.fromMicro(t.timestamp)), s = t.timestamp, n.state === "closed") break;
+				c = e.group, this.#S({
 					chunk: l,
 					group: e.group,
 					timestamp: o
 				});
 			}
-			this.#d.schedule(e, `video ${this.track}`);
+			this.#f.schedule(e, `video ${this.track}`);
 		});
 	}
-	#y(e, t, n) {
+	#b(e, t, n) {
 		let i = this.config.container;
 		if (i.kind !== "cmaf") return;
 		let a = _(i.init), o = u.Cmaf.decodeInitSegment(a), s = this.config.description ? d.Hex.toBytes(this.config.description) : o.description, c = new u.Consumer(t, {
@@ -2734,13 +2740,13 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			optimizeForLatency: this.config.optimizeForLatency,
 			flip: !1
 		};
-		n.configure(l), this.#j(e, n, l);
+		n.configure(l), this.#M(e, n, l);
 		let f, p;
 		e.spawn(async () => {
 			for (;;) {
 				let e = await y(c);
 				if (!e) break;
-				this.#M(e.discontinuity) && (f = void 0);
+				this.#N(e.discontinuity) && (f = void 0);
 				let { frame: t } = e;
 				if (!t) continue;
 				let i = p !== void 0 && e.group < p;
@@ -2749,8 +2755,8 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					bytesReceived: (e?.bytesReceived ?? 0) + t.payload.byteLength
 				})), i) continue;
 				let a = r.Milli.fromMicro(t.timestamp);
-				if (this.sync.received(a, "video"), this.#d.ok(), f !== void 0 && e.continuous && this.#N(r.Milli.fromMicro(f), r.Milli.fromMicro(t.timestamp)), f = t.timestamp, n.state === "closed") break;
-				p = e.group, this.#x({
+				if (this.sync.received(a, "video"), this.#f.ok(), f !== void 0 && e.continuous && this.#P(r.Milli.fromMicro(f), r.Milli.fromMicro(t.timestamp)), f = t.timestamp, n.state === "closed") break;
+				p = e.group, this.#S({
 					chunk: new EncodedVideoChunk({
 						type: t.keyframe ? "key" : "delta",
 						data: t.payload,
@@ -2760,50 +2766,50 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 					timestamp: a
 				});
 			}
-			this.#d.schedule(e, `video ${this.track}`);
+			this.#f.schedule(e, `video ${this.track}`);
 		});
 	}
 	skipBacklog() {
-		if (this.#c === void 0) return;
-		let e = this.#c;
-		this.#l = e;
+		if (this.#l === void 0) return;
+		let e = this.#l;
+		this.#u = e;
 		let t = this.#e.filter((t) => t.group > e);
-		this.#E("skipped", this.#e.length - t.length), this.#e = t, this.#u?.(), this.#t?.();
+		this.#D("skipped", this.#e.length - t.length), this.#e = t, this.#d?.(), this.#t?.();
 	}
-	#b(e, t) {
+	#x(e, t) {
 		let n, r = !1;
-		this.#e = [], this.#w(), this.decoding.set(0);
+		this.#e = [], this.#T(), this.decoding.set(0);
 		let i = (e = !1) => {
 			clearTimeout(n), n = void 0;
 			let a = this.#e[0]?.due, o = a === void 0 ? 0 : Math.max(0, performance.now() - a) * this.sync.clockRate;
 			for (; this.#e.length > 0;) {
 				if (t.state === "closed") return;
-				let a = this.#e[0], s = r ? this.#S(a.timestamp) : void 0;
+				let a = this.#e[0], s = r ? this.#C(a.timestamp) : void 0;
 				if (!e && s !== void 0 && s > this.#a) {
 					let e = (s - this.#a) / this.sync.clockRate;
 					a.due = performance.now() + e, n = setTimeout(() => i(), Math.min(e, sr));
 					return;
 				}
-				if (this.#e.shift(), this.#A(a.group)) {
-					this.#E("skipped");
+				if (this.#e.shift(), this.#j(a.group)) {
+					this.#D("skipped");
 					continue;
 				}
-				r = !0, this.#C(a.chunk.timestamp, a.timestamp, e ? void 0 : s, t.decodeQueueSize, o), this.#k(a.group, a.timestamp), this.decoding.update((e) => e + 1), t.decode(a.chunk);
+				r = !0, this.#w(a.chunk.timestamp, a.timestamp, e ? void 0 : s, t.decodeQueueSize, o), this.#A(a.group, a.timestamp), this.#c.set(a.chunk.timestamp, this.#s), this.decoding.update((e) => e + 1), t.decode(a.chunk);
 			}
 		};
 		this.#t = i, e.cleanup(() => {
-			clearTimeout(n), this.#t = void 0, this.#e = [], this.#w();
+			clearTimeout(n), this.#t = void 0, this.#e = [], this.#T();
 		});
 	}
-	#x(e) {
+	#S(e) {
 		this.#e.push(e), this.#t?.();
 	}
-	#S(e) {
+	#C(e) {
 		if (this.sync.out.instant.peek()) return;
 		let t = this.sync.now();
 		return t === void 0 ? void 0 : e - t;
 	}
-	#C(e, t, n, r, i) {
+	#w(e, t, n, r, i) {
 		let a = this.#r, o = a === void 0 ? 0 : Math.max(0, a - t);
 		this.#r = Math.max(a ?? t, t), a !== void 0 && n !== void 0 && n > 0 && r === 0 && this.#n.set(e, {
 			at: performance.now(),
@@ -2811,10 +2817,10 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			late: i
 		});
 	}
-	#w() {
-		this.#n.clear(), this.#r = void 0;
+	#T() {
+		this.#n.clear(), this.#c.clear(), this.#r = void 0;
 	}
-	#T(e) {
+	#E(e) {
 		let t = performance.now(), n = (t - e.at) * this.sync.clockRate;
 		for (this.#i.push({
 			at: t,
@@ -2824,67 +2830,67 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		for (let e of this.#i) r = Math.max(r, e.lead);
 		this.#a = r;
 	}
-	#E(e, t = 1) {
+	#D(e, t = 1) {
 		t <= 0 || this.dropped.update((n) => ({
 			...n,
 			[e]: n[e] + t
 		}));
 	}
-	#D(e) {
+	#O(e) {
 		let t = this.sync.now();
-		if (t === void 0 || this.#l !== void 0 || this.#p === void 0 || e < this.#p) return !1;
+		if (t === void 0 || this.#u !== void 0 || this.#m === void 0 || e < this.#m) return !1;
 		let n = r.Milli.sub(t, e);
-		if (n < Zn) return this.#f = void 0, !1;
+		if (n < Zn) return this.#p = void 0, !1;
 		let i = r.Milli.now();
-		if (!this.#f) return this.#f = {
+		if (!this.#p) return this.#p = {
 			at: i,
 			lag: n
 		}, !1;
-		if (i - this.#f.at < Qn) return !1;
-		let a = this.#f.lag - n;
-		return this.#f = a > Qn / 2 ? {
+		if (i - this.#p.at < Qn) return !1;
+		let a = this.#p.lag - n;
+		return this.#p = a > Qn / 2 ? {
 			at: i,
 			lag: n
-		} : void 0, this.#f === void 0;
+		} : void 0, this.#p === void 0;
 	}
-	#O(e) {
+	#k(e) {
 		let t = this.sync.now();
-		if (t === void 0 || this.#l !== void 0 || this.#p === void 0 || e < this.#p) return;
+		if (t === void 0 || this.#u !== void 0 || this.#m === void 0 || e < this.#m) return;
 		let n = r.Milli.sub(t, e), i = r.Milli.now();
-		if (n < $n || i - this.#h < tr) {
-			this.#m = void 0;
+		if (n < $n || i - this.#g < tr) {
+			this.#h = void 0;
 			return;
 		}
-		if (!this.#m) {
-			this.#m = {
+		if (!this.#h) {
+			this.#h = {
 				at: i,
 				lag: n
 			};
 			return;
 		}
-		if (i - this.#m.at < er) return;
-		let a = (this.#m.lag - n) / (i - this.#m.at);
-		if (this.#m = void 0, a * 2 * er >= n) return;
-		let o = i - this.#h < nr;
-		return this.#h = i, o ? "again" : "once";
+		if (i - this.#h.at < er) return;
+		let a = (this.#h.lag - n) / (i - this.#h.at);
+		if (this.#h = void 0, a * 2 * er >= n) return;
+		let o = i - this.#g < nr;
+		return this.#g = i, o ? "again" : "once";
 	}
-	#k(e, t) {
-		this.#p === void 0 && this.#c !== void 0 && e !== this.#c && (this.#p = t), this.#c = e;
+	#A(e, t) {
+		this.#m === void 0 && this.#l !== void 0 && e !== this.#l && (this.#m = t), this.#l = e;
 	}
-	#A(e) {
-		return this.#l === void 0 ? !1 : e <= this.#l || (this.#l = void 0, !1);
+	#j(e) {
+		return this.#u === void 0 ? !1 : e <= this.#u || (this.#u = void 0, !1);
 	}
-	#j(e, t, n) {
-		this.#u = () => {
-			t.state === "configured" && (t.reset(), t.configure(n), this.#E("skipped", this.decoding.peek()), this.decoding.set(0), this.#w());
+	#M(e, t, n) {
+		this.#d = () => {
+			t.state === "configured" && (t.reset(), t.configure(n), this.#D("skipped", this.decoding.peek()), this.decoding.set(0), this.#T());
 		}, e.cleanup(() => {
-			this.#u = void 0;
+			this.#d = void 0;
 		});
 	}
-	#M(e) {
-		return e !== this.#s && (this.#s = e, this.#t?.(!0), this.#n.clear(), this.#r = void 0, this.timestamp.set(void 0), this.#o.set([]), this.sync.reset(), !0);
+	#N(e) {
+		return e !== this.#s && (this.#t?.(!0), this.#s = e, this.#n.clear(), this.#r = void 0, this.timestamp.set(void 0), this.#o.set([]), this.sync.reset(), !0);
 	}
-	#N(e, t) {
+	#P(e, t) {
 		e > t || this.#o.mutate((n) => {
 			for (let i of n) if (i.start <= t && i.end >= e) {
 				i.start = r.Milli.min(i.start, e), i.end = r.Milli.max(i.end, t);
@@ -2896,7 +2902,7 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 			}), n.sort((e, t) => e.start - t.start);
 		});
 	}
-	#P(e) {
+	#F(e) {
 		this.#o.mutate((t) => {
 			for (; t.length > 0;) {
 				if (t[0].end >= e) {
@@ -2908,7 +2914,7 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		});
 	}
 	close() {
-		this.#g.close(), this.frame.update((e) => {
+		this.#_.close(), this.frame.update((e) => {
 			e?.close();
 		});
 	}
@@ -3443,4 +3449,4 @@ var Dr = class {
 //#endregion
 export { G as _, In as a, Ie as b, Mn as c, jn as d, J as f, pn as g, mn as h, Q as i, Y as l, wn as m, Dr as n, Fn as o, Tn as p, xr as r, Nn as s, Or as t, An as u, w as v, Se as y };
 
-//# sourceMappingURL=player-2qq75RgL.js.map
+//# sourceMappingURL=player-JNyTo8Im.js.map
