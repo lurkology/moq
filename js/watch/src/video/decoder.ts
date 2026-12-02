@@ -34,6 +34,12 @@ import type { Source } from "./source";
 // behind, playback moves this much further from the live edge, up to the most.
 const ELEMENT_LEAD_STEP = Time.Milli(350);
 const ELEMENT_LEAD_MAX = Time.Milli(1050);
+// A lead that has gone this long without the element falling behind comes down a step, a small one since each is a
+// skip in the audio. One that has to go back up this soon after came down too far, and holds twice as long from then.
+const ELEMENT_LEAD_EASE = Time.Milli(50);
+const ELEMENT_LEAD_HOLD = 30_000;
+const ELEMENT_LEAD_HOLD_MAX = 480_000;
+const ELEMENT_LEAD_RELAPSE = 60_000;
 
 // The amount of time to wait before considering the video to be buffering.
 const BUFFERING = Time.Milli(500);
@@ -173,6 +179,9 @@ export class Decoder {
 	#viaElement = new Signal(false);
 	#elementFailed = false;
 	#elementLead = new Signal<Time.Milli>(Time.Milli.zero);
+	#elementLags = new Signal(0);
+	#elementHold = ELEMENT_LEAD_HOLD;
+	#elementEasedAt = Number.NEGATIVE_INFINITY;
 	// The track whose element is showing, which outlives the track so a paused picture stays up.
 	#shown: DecoderTrack | undefined;
 	#showing = 0;
@@ -214,6 +223,7 @@ export class Decoder {
 		});
 
 		this.#signals.run(this.#runJitter.bind(this));
+		this.#signals.run(this.#runElementLead.bind(this));
 		this.#signals.run(this.#runPending.bind(this));
 		this.#signals.run(this.#runActive.bind(this));
 		this.#signals.run(this.#runDisplay.bind(this));
@@ -263,6 +273,19 @@ export class Decoder {
 		const jitter = switchJitter({ active, pending });
 		const lead = effect.get(this.#viaElement) ? effect.get(this.#elementLead) : Time.Milli.zero;
 		effect.set(this.#out.jitter, lead > 0 ? Time.Milli.add(jitter ?? Time.Milli.zero, lead) : jitter);
+	}
+
+	#runElementLead(effect: Effect): void {
+		// Paused, the element can't fall behind, so the quiet says nothing.
+		if (!effect.get(this.#viaElement) || !effect.get(this.in.enabled)) return;
+		if (effect.get(this.#elementLead) <= 0) return;
+		effect.get(this.#elementLags);
+		effect.timer(() => {
+			this.#elementEasedAt = performance.now();
+			this.#elementLead.update((lead) =>
+				Time.Milli.max(Time.Milli.zero, Time.Milli.sub(lead, ELEMENT_LEAD_EASE)),
+			);
+		}, this.#elementHold);
 	}
 
 	#runPending(effect: Effect): void {
@@ -315,6 +338,10 @@ export class Decoder {
 				this.#viaElement.set(false);
 			},
 			elementLagged: () => {
+				if (performance.now() - this.#elementEasedAt < ELEMENT_LEAD_RELAPSE) {
+					this.#elementHold = Math.min(ELEMENT_LEAD_HOLD_MAX, this.#elementHold * 2);
+				}
+				this.#elementLags.update((lags) => lags + 1);
 				this.#elementLead.update((lead) =>
 					Time.Milli.min(ELEMENT_LEAD_MAX, Time.Milli.add(lead, ELEMENT_LEAD_STEP)),
 				);
