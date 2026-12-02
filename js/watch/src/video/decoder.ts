@@ -51,13 +51,15 @@ const DRIFT_EVERY = Time.Milli(10000);
 // joined with, so it counts as `lagged` too, which an owner adapting by decode speed steps down on.
 const DRIFT_REPEAT = Time.Milli(30000);
 
-// Encoded frames go to the decoder only this far ahead of their time, plus what the decoder has lately taken from
-// feed to output, rather than as they arrive. Fed at once, the delay's worth of decoded frames (half a second, 30
-// at 60 fps, 400 MB at 4K) waits on the clock, and a hardware decoder that draws its pictures from a fixed pool
-// runs short of them and slows down.
-const LEAD = Time.Milli(50);
+// Encoded frames go to the decoder a learned lead ahead of their time rather than as they arrive. Fed at once, the
+// delay's worth of decoded frames (half a second, 30 at 60 fps, 400 MB at 4K) waits on the clock, and a hardware
+// decoder that draws its pictures from a fixed pool runs short of them and slows down. The lead rises at once
+// whenever a frame leaves the decoder with less than `SLACK` to spare, which covers its pipeline depth, its
+// reordering (a B-frame queued behind a later picture goes in with less than the lead) and its slow moments, and
+// comes down `LEAD_DECAY` per frame otherwise.
+const SLACK = Time.Milli(50);
 const MIN_LEAD = Time.Milli(100);
-// How fast the learned feed-to-output time comes back down, per frame decoded.
+const MAX_LEAD = Time.Milli(1000);
 const LEAD_DECAY = 0.5;
 // The longest a held frame waits before looking at the clock again, which a rewind or a jump moves.
 const FEED_RECHECK = Time.Milli(50);
@@ -386,10 +388,9 @@ class DecoderTrack {
 
 	// Encoded frames waiting for their time to be decoded, oldest first, and what feeds them.
 	#encoded: Encoded[] = [];
-	#feed: (() => void) | undefined;
-	// When each frame fed ahead of its time went to the decoder, by timestamp, and how long ahead of its time a frame
-	// goes, learned from those.
-	#fedAt = new Map<number, number>();
+	#feed: ((all?: boolean) => void) | undefined;
+	// The lead each frame fed ahead of its time went in under, by timestamp, and the lead learned from those.
+	#fedUnder = new Map<number, number>();
 	#lead: number = MIN_LEAD;
 
 	// Network jitter + decode buffer.
@@ -453,10 +454,11 @@ class DecoderTrack {
 			output: async (frame: VideoFrame) => {
 				try {
 					this.decoding.update((count) => Math.max(0, count - 1));
-					const fedAt = this.#fedAt.get(frame.timestamp);
-					if (fedAt !== undefined) {
-						this.#fedAt.delete(frame.timestamp);
-						this.#learn(performance.now() - fedAt);
+					const fedUnder = this.#fedUnder.get(frame.timestamp);
+					if (fedUnder !== undefined) {
+						this.#fedUnder.delete(frame.timestamp);
+						const slack = this.#ahead(Time.Milli.fromMicro(frame.timestamp as Time.Micro));
+						if (slack !== undefined) this.#learn(fedUnder, slack);
 					}
 
 					// The generation this frame was decoded in. If a rewind bumps it while we wait
@@ -738,18 +740,22 @@ class DecoderTrack {
 		// The first frame goes at once: it is the picture shown while the clock comes up to it.
 		let started = false;
 		this.#encoded = [];
-		this.#fedAt.clear();
+		this.#fedUnder.clear();
 		this.decoding.set(0);
 
-		const feed = () => {
+		// `all` feeds what is queued whatever its time.
+		const feed = (all = false) => {
 			clearTimeout(timer);
 			timer = undefined;
 			while (this.#encoded.length > 0) {
 				if (decoder.state === "closed") return;
 				const next = this.#encoded[0];
 				const ahead = started ? this.#ahead(next.timestamp) : undefined;
-				if (ahead !== undefined && ahead > this.#lead) {
-					timer = setTimeout(feed, Math.min((ahead - this.#lead) / this.sync.clockRate, FEED_RECHECK));
+				if (!all && ahead !== undefined && ahead > this.#lead) {
+					timer = setTimeout(
+						() => feed(),
+						Math.min((ahead - this.#lead) / this.sync.clockRate, FEED_RECHECK),
+					);
 					return;
 				}
 				this.#encoded.shift();
@@ -759,7 +765,7 @@ class DecoderTrack {
 				}
 				started = true;
 				// Only a frame fed ahead of its time measures the decoder: one fed late waited behind a backlog.
-				if (ahead !== undefined && ahead > 0) this.#fedAt.set(next.chunk.timestamp, performance.now());
+				if (ahead !== undefined && ahead > 0) this.#fedUnder.set(next.chunk.timestamp, this.#lead);
 				this.#fed(next.group, next.timestamp);
 				this.decoding.update((count) => count + 1);
 				decoder.decode(next.chunk);
@@ -770,7 +776,7 @@ class DecoderTrack {
 			clearTimeout(timer);
 			this.#feed = undefined;
 			this.#encoded = [];
-			this.#fedAt.clear();
+			this.#fedUnder.clear();
 		});
 	}
 
@@ -787,9 +793,10 @@ class DecoderTrack {
 		return now === undefined ? undefined : timestamp - now;
 	}
 
-	// A frame took `ms` from feed to output: the lead rises to cover it at once and comes down slowly.
-	#learn(ms: number): void {
-		this.#lead = Math.max(MIN_LEAD, ms + LEAD, this.#lead - LEAD_DECAY);
+	// A frame fed under `lead` left the decoder `slack` ahead of its time.
+	#learn(lead: number, slack: number): void {
+		const needed = Math.min(MAX_LEAD, lead + SLACK - slack);
+		this.#lead = Math.max(MIN_LEAD, needed, this.#lead - LEAD_DECAY);
 	}
 
 	#drop(reason: keyof Dropped, count = 1): void {
@@ -864,7 +871,7 @@ class DecoderTrack {
 			decoder.configure(config);
 			this.#drop("skipped", this.decoding.peek());
 			this.decoding.set(0);
-			this.#fedAt.clear();
+			this.#fedUnder.clear();
 		};
 		effect.cleanup(() => {
 			this.#flush = undefined;
@@ -881,9 +888,10 @@ class DecoderTrack {
 	#onDiscontinuity(count: number): boolean {
 		if (count === this.#discontinuity) return false;
 		this.#discontinuity = count;
-		this.#drop("skipped", this.#encoded.length);
-		this.#encoded = [];
-		this.#fedAt.clear();
+		// The count also rises while a group carries on, whose queued frames the frames after them refer to, and
+		// fed as they arrived they would all be in the decoder by now anyway.
+		this.#feed?.(true);
+		this.#fedUnder.clear();
 		this.timestamp.set(undefined);
 		this.#buffered.set([]);
 		this.sync.reset();
