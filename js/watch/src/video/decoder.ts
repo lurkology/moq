@@ -41,13 +41,13 @@ const LAG = Time.Milli(1000);
 const LAG_FOR = Time.Milli(1000);
 
 // Video this far behind the playhead is behind the audio too. A decoder about as fast as real time never works off
-// the backlog it joined with, so one that stays this far behind for `DRIFT_FOR`, and won't close the gap within
-// twice that, starts again from the next group. Once per `DRIFT_EVERY`: a decoder that is behind again by then is
-// slower than real time, which `LAG` handles.
+// the backlog it joined with, and one slower than real time falls further behind every group, so one that stays this
+// far behind for `DRIFT_FOR`, and won't close the gap within twice that, jumps to the next group's keyframe as it
+// comes due: fed to an emptied decoder, it comes out on time. Skipping there and then would leave nothing to show
+// until that keyframe, up to a whole group later; a group too long to wait out is `LAG`'s.
 const DRIFT = Time.Milli(150);
 const DRIFT_FOR = Time.Milli(1000);
-const DRIFT_EVERY = Time.Milli(10000);
-// A drift skip that comes again this soon after the last is a decoder that can't keep up rather than a backlog it
+// A drift jump that comes again this soon after the last is a decoder that can't keep up rather than a backlog it
 // joined with, so it counts as `lagged` too, which an owner adapting by decode speed steps down on.
 const DRIFT_REPEAT = Time.Milli(30000);
 
@@ -425,9 +425,13 @@ class DecoderTrack {
 	// The first frame of the subscription's second group. The first is the backlog a subscription starts with, which
 	// even a decoder faster than real time takes a while to work off.
 	#judgeFrom: Time.Milli | undefined;
-	// When decoded frames first fell `DRIFT` behind, and how far, and when the last drift skip was.
+	// When decoded frames first fell `DRIFT` behind, and how far, and when the last drift jump was.
 	#drift: { at: Time.Milli; lag: Time.Milli } | undefined;
 	#drifted = Number.NEGATIVE_INFINITY;
+	// Set when drifting, to jump at the next group's keyframe.
+	#jump = false;
+	// The newest timestamp the decoder put out.
+	#decodedThrough: Time.Milli | undefined;
 
 	#signals = new Effect();
 
@@ -451,6 +455,8 @@ class DecoderTrack {
 		this.#behind = undefined;
 		this.#judgeFrom = undefined;
 		this.#drift = undefined;
+		this.#jump = false;
+		this.#decodedThrough = undefined;
 		// A subscription starts from the last keyframe, whose frames would all look late to "adaptive".
 		this.sync.settle();
 		const sub = subscribeMedia(effect, {
@@ -499,12 +505,11 @@ class DecoderTrack {
 						this.skipBacklog();
 						return;
 					}
+					this.#decodedThrough = Time.Milli.max(this.#decodedThrough ?? timestamp, timestamp);
 					const drift = this.#drifting(timestamp);
 					if (drift) {
-						this.#drop("drift");
+						this.#jump = true;
 						if (drift === "again") this.lagged.update((count) => count + 1);
-						this.skipBacklog();
-						return;
 					}
 
 					if (this.frame.peek() === undefined) {
@@ -746,8 +751,17 @@ class DecoderTrack {
 		const kept = this.#encoded.filter((encoded) => encoded.group > through);
 		this.#drop("skipped", this.#encoded.length - kept.length);
 		this.#encoded = kept;
+		this.#jump = false;
+		this.#drift = undefined;
+		this.#decodedThrough = undefined;
 		this.#flush?.();
 		this.#feed?.();
+	}
+
+	// Whether the newest frame the decoder put out is already behind the playhead.
+	#behindPlayhead(): boolean {
+		const now = this.sync.now();
+		return now !== undefined && this.#decodedThrough !== undefined && this.#decodedThrough < now;
 	}
 
 	#runFeed(effect: Effect, decoder: VideoDecoder): void {
@@ -773,6 +787,14 @@ class DecoderTrack {
 					next.due = performance.now() + wait;
 					timer = setTimeout(() => feed(), Math.min(wait, FEED_RECHECK));
 					return;
+				}
+				if (this.#jump && next.chunk.type === "key" && this.#group !== undefined && next.group > this.#group) {
+					this.#jump = false;
+					if (this.#behindPlayhead()) {
+						this.#drop("drift");
+						this.skipBacklog();
+						return;
+					}
 				}
 				this.#encoded.shift();
 				if (this.#skipping(next.group)) {
@@ -870,11 +892,11 @@ class DecoderTrack {
 
 	#drifting(timestamp: Time.Milli): "once" | "again" | undefined {
 		const now = this.sync.now();
-		if (now === undefined || this.#skipThrough !== undefined) return undefined;
+		if (now === undefined || this.#skipThrough !== undefined || this.#jump) return undefined;
 		if (this.#judgeFrom === undefined || timestamp < this.#judgeFrom) return undefined;
 		const lag = Time.Milli.sub(now, timestamp);
 		const at = Time.Milli.now();
-		if (lag < DRIFT || at - this.#drifted < DRIFT_EVERY) {
+		if (lag < DRIFT) {
 			this.#drift = undefined;
 			return undefined;
 		}
