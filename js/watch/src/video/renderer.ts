@@ -16,6 +16,12 @@ const PRESENTED_STEP_MS = 10;
 // Frames held for the coming refreshes; the oldest goes once a source outruns the display.
 const QUEUE = 2;
 
+// A painter that drops this share of the frames that came due, each second for this many in a row, can't keep up,
+// and the stream goes to the decoder's element. Its first seconds, which run slow, count too, so it's a while.
+const SLOW_SHARE = 0.15;
+const SLOW_SECONDS = 4;
+const SLOW_MIN_FPS = 20;
+
 // Fraction of the canvas that must intersect the viewport before it counts as visible.
 const INTERSECTION_THRESHOLD = 0.01;
 
@@ -51,6 +57,9 @@ type RendererOutput = {
 	// The media timestamp of the most recently rendered frame.
 	timestamp: Signal<Time.Milli | undefined>;
 
+	// How many frames have reached the screen. `timestamp` also moves for a frame a busy painter then drops.
+	drawn: Signal<number>;
+
 	// Whether the canvas should currently download per the configured distance and tab focus.
 	// The owner combines this with `paused` to drive the decoder's `enabled` input.
 	visible: Signal<boolean>;
@@ -65,6 +74,7 @@ export class Renderer {
 	readonly #out: RendererOutput = {
 		frame: new Signal<VideoFrame | undefined>(undefined),
 		timestamp: new Signal<Time.Milli | undefined>(undefined),
+		drawn: new Signal(0),
 		visible: new Signal(false),
 	};
 	readonly out = readonlys(this.#out);
@@ -81,6 +91,11 @@ export class Renderer {
 	#presentation = new Signal<Time.Milli | undefined>(undefined);
 	// The canvas's laid out size in device pixels.
 	#box = new Signal<Size | undefined>(undefined);
+	// The decoder's element while it shows the picture, when the canvas is left alone.
+	#element: HTMLVideoElement | undefined;
+	// Frames that came due, and those dropped because the painter was still on an earlier one.
+	#due = 0;
+	#dropped = 0;
 	#signals = new Effect();
 
 	constructor(props: RendererProps) {
@@ -109,9 +124,63 @@ export class Renderer {
 		this.#signals.run(this.#runBox.bind(this));
 		this.#signals.run(this.#runRender.bind(this));
 		this.#signals.run(this.#runResize.bind(this));
+		this.#signals.run(this.#runElement.bind(this));
+		this.#signals.run(this.#runSlow.bind(this));
+	}
+
+	// Lays the decoder's element over the canvas, whose offset parent is the box both fill.
+	#runElement(effect: Effect) {
+		const canvas = effect.get(this.in.canvas);
+		const element = effect.get(this.decoder.out.element);
+		if (!canvas || !element) return;
+
+		element.style.cssText =
+			"position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;background:#000";
+		canvas.after(element);
+		this.#element = element;
+		this.#presentation.set(Time.Milli(COMPOSITE_MS));
+
+		// The element counts what it shows itself.
+		let shown = element.getVideoPlaybackQuality();
+		effect.interval(() => {
+			const quality = element.getVideoPlaybackQuality();
+			const frames =
+				quality.totalVideoFrames -
+				quality.droppedVideoFrames -
+				(shown.totalVideoFrames - shown.droppedVideoFrames);
+			shown = quality;
+			if (frames > 0) this.#out.drawn.update((count) => count + frames);
+		}, 1000);
+
+		effect.cleanup(() => {
+			element.remove();
+			this.#element = undefined;
+		});
+	}
+
+	#runSlow(effect: Effect) {
+		const ctx = effect.get(this.#ctx);
+		if (!(ctx instanceof RenderHost) || effect.get(this.decoder.out.element)) return;
+
+		let due = this.#due;
+		let dropped = this.#dropped + ctx.dropped;
+		let slow = 0;
+		effect.interval(() => {
+			const frames = this.#due - due;
+			const lost = this.#dropped + ctx.dropped - dropped;
+			due += frames;
+			dropped += lost;
+			// A hidden page runs no frames, which says nothing of the painter.
+			slow = !document.hidden && frames >= SLOW_MIN_FPS && lost >= frames * SLOW_SHARE ? slow + 1 : 0;
+			if (slow < SLOW_SECONDS) return;
+			slow = 0;
+			if (this.decoder.preferElement())
+				console.debug("moq-watch: the painter can't keep up, playing through MSE");
+		}, 1000);
 	}
 
 	#presented(ms: number) {
+		this.#out.drawn.update((count) => count + 1);
 		this.#drawn.push(ms);
 		if (this.#drawn.length < PRESENTED_SAMPLES) return;
 		const median = this.#drawn.sort((a, b) => a - b)[this.#drawn.length >> 1];
@@ -230,6 +299,7 @@ export class Renderer {
 			this.#flush();
 		} else if (frame !== this.#queued) {
 			this.#queue.push({ frame: frame.clone(), due: performance.now() });
+			this.#due++;
 			while (this.#queue.length > QUEUE) this.#queue.shift()?.frame.close();
 		}
 		this.#queued = frame;
@@ -253,7 +323,10 @@ export class Renderer {
 			// paint stale, a refresh or two apart at random (Firefox draws a software 4K frame in about 30 ms). It
 			// gets the newest instead, as it did before the queue.
 			if (ctx instanceof RenderHost && ctx.busy) {
-				while (this.#queue.length > 1) this.#queue.shift()?.frame.close();
+				while (this.#queue.length > 1) {
+					this.#queue.shift()?.frame.close();
+					this.#dropped++;
+				}
 			}
 			const next = this.#queue.shift();
 			// Nothing new came due: a rerun for the canvas or the catalog (a rotation while paused) paints the current
@@ -284,6 +357,9 @@ export class Renderer {
 	}
 
 	#render(ctx: CanvasRenderingContext2D | RenderHost, frame?: VideoFrame, video?: Catalog.Video, due?: number) {
+		// The element is showing this frame, which is only a placeholder for its timing.
+		if (this.#element && frame) return;
+
 		if (ctx instanceof RenderHost) {
 			if (frame) ctx.draw(frame.clone(), video, due);
 			else ctx.clear();

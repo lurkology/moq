@@ -34,6 +34,7 @@ export class RenderHost {
 	#ondrawn?: (ms: number) => void;
 	#display?: Size;
 	#box?: Size;
+	#dropped = 0;
 
 	private constructor(canvas: HTMLCanvasElement) {
 		// the worker first: a canvas whose control went to a worker that failed to start can't fall back to a context
@@ -81,6 +82,11 @@ export class RenderHost {
 		return this.#busy;
 	}
 
+	/** How many frames a newer one replaced while a draw was in flight. */
+	get dropped(): number {
+		return this.#dropped;
+	}
+
 	/** Sizes the canvas for a `display` picture shown in `box`, in device pixels; the worker picks the scale. */
 	resize(display: Size, box?: Size) {
 		const same = (a?: Size, b?: Size) => a?.width === b?.width && a?.height === b?.height;
@@ -102,6 +108,7 @@ export class RenderHost {
 			return;
 		}
 		if (this.#busy) {
+			if (this.#pending) this.#dropped++;
 			this.#pending?.frame.close();
 			this.#pending = { frame, video, due };
 			return;

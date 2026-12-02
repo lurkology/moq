@@ -24,9 +24,16 @@ import {
 	playbackIdentity,
 	supportCacheKey,
 } from "./config";
+import { ElementDecoder, type FrameDecoder } from "./element-decoder";
 import { caughtUp, renditionJitter, switchJitter } from "./playhead";
 import { rotateVideoDimensions } from "./presentation";
 import type { Source } from "./source";
+
+// An element decodes ahead of its playhead, and one that runs short of frames to decode stalls: H.264 at 4K, with
+// B-frames and a threaded decoder, needs most of a second buffered where 300 ms does for AV1. Each time one falls
+// behind, playback moves this much further from the live edge, up to the most.
+const ELEMENT_LEAD_STEP = Time.Milli(350);
+const ELEMENT_LEAD_MAX = Time.Milli(1050);
 
 // The amount of time to wait before considering the video to be buffering.
 const BUFFERING = Time.Milli(500);
@@ -134,6 +141,10 @@ type DecoderOutput = {
 
 	// Combined buffered ranges (network jitter + decode buffer)
 	buffered: Signal<Container.BufferedRanges>;
+
+	// The element that shows the picture while the browser plays the stream itself (see `preferElement`), in place
+	// of `frame`, whose frames are then placeholders that only carry the timing.
+	element: Signal<HTMLVideoElement | undefined>;
 };
 
 /** Downloads video from a track and decodes it into {@link VideoFrame}s with WebCodecs. */
@@ -154,8 +165,17 @@ export class Decoder {
 		held: new Signal<number>(0),
 		jitter: new Signal<Time.Milli | undefined>(undefined),
 		buffered: new Signal<Container.BufferedRanges>([]),
+		element: new Signal<HTMLVideoElement | undefined>(undefined),
 	};
 	readonly out = readonlys(this.#out);
+
+	// Whether renditions play through an element, and whether one failed to, which rules it out for good.
+	#viaElement = new Signal(false);
+	#elementFailed = false;
+	#elementLead = new Signal<Time.Milli>(Time.Milli.zero);
+	// The track whose element is showing, which outlives the track so a paused picture stays up.
+	#shown: DecoderTrack | undefined;
+	#showing = 0;
 
 	// The current track running, held so we can cancel it when the new track is ready.
 	#active = new Signal<DecoderTrack | undefined>(undefined);
@@ -200,6 +220,32 @@ export class Decoder {
 		this.#signals.run(this.#runBuffering.bind(this));
 	}
 
+	/**
+	 * Play through a `<video>` element with Media Source Extensions from here on, for a painter that can't keep up
+	 * with the frames WebCodecs decodes. Returns false when the stream can't be played that way.
+	 */
+	preferElement(): boolean {
+		if (this.#elementFailed) return false;
+		const config = this.source.out.config.peek();
+		if (!config || !ElementDecoder.supported(config)) return false;
+		this.#viaElement.set(true);
+		return true;
+	}
+
+	// Swaps the element on show for `track`'s, once that has a picture of its own.
+	#show(track: DecoderTrack | undefined): void {
+		const token = ++this.#showing;
+		const swap = () => {
+			if (token !== this.#showing || this.#shown === track) return;
+			this.#shown?.releaseElement();
+			this.#shown = track;
+			this.#out.element.set(track?.element);
+		};
+		const element = track?.element;
+		if (!element || element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) swap();
+		else element.addEventListener("loadeddata", swap, { once: true });
+	}
+
 	// Read from the full catalog entry, which the decoder config omits, so a rising entry resizes Sync.
 	// Each in-flight rendition stays tied to the catalog it subscribed to: during a source switch the
 	// shared catalog already describes the next broadcast, and the same track name there is a
@@ -214,10 +260,13 @@ export class Decoder {
 		const active = floor(activeTrack?.track, activeTrack?.catalog);
 		const pendingTrack = effect.get(this.#pending);
 		const pending = floor(pendingTrack?.track, pendingTrack?.catalog);
-		effect.set(this.#out.jitter, switchJitter({ active, pending }));
+		const jitter = switchJitter({ active, pending });
+		const lead = effect.get(this.#viaElement) ? effect.get(this.#elementLead) : Time.Milli.zero;
+		effect.set(this.#out.jitter, lead > 0 ? Time.Milli.add(jitter ?? Time.Milli.zero, lead) : jitter);
 	}
 
 	#runPending(effect: Effect): void {
+		const viaElement = effect.get(this.#viaElement);
 		const values = effect.getAll([this.in.enabled, this.source.in.broadcast, this.#selection]);
 		if (!values) {
 			// Close the active track when disabled (e.g. paused or not visible).
@@ -234,9 +283,21 @@ export class Decoder {
 			// Going offline should clear the last rendered frame.
 			this.#active.set(undefined);
 			this.#clearCurrentFrame();
+			this.#show(undefined);
 			this.#out.buffered.set([]);
 			return;
 		}
+
+		// A rotated or mirrored picture stays on the canvas, which draws it that way.
+		const presentation = this.source.out.catalog.peek();
+		const element =
+			viaElement &&
+			!presentation?.rotation &&
+			!presentation?.flip &&
+			ElementDecoder.supported(identity.decoder) &&
+			typeof document !== "undefined"
+				? document.createElement("video")
+				: undefined;
 
 		// Start a new pending effect.
 		let pending: DecoderTrack | undefined = new DecoderTrack({
@@ -248,6 +309,16 @@ export class Decoder {
 			lagged: this.#out.lagged,
 			dropped: this.#out.dropped,
 			catalog: broadcast.out.catalog,
+			element,
+			elementFailed: () => {
+				this.#elementFailed = true;
+				this.#viaElement.set(false);
+			},
+			elementLagged: () => {
+				this.#elementLead.update((lead) =>
+					Time.Milli.min(ELEMENT_LEAD_MAX, Time.Milli.add(lead, ELEMENT_LEAD_STEP)),
+				);
+			},
 		});
 		effect.set(this.#pending, { track, catalog: broadcast.out.catalog });
 
@@ -295,12 +366,17 @@ export class Decoder {
 		}
 
 		effect.cleanup(() => active.close());
+		if (active.element) {
+			active.keepElement = true;
+			this.#show(active);
+		}
 
 		// Clone the frame so we own it independently of the DecoderTrack.
 		// proxy() would share the same reference, allowing the source to close our frame.
 		effect.run((inner) => {
 			const frame = inner.get(active.frame);
 			if (!frame) return; // A promoted track holds the previous picture until its first frame.
+			if (!active.element) this.#show(undefined);
 			this.#out.timestamp.set(Time.Milli.fromMicro(frame.timestamp as Time.Micro));
 			this.#out.frame.update((prev) => {
 				prev?.close();
@@ -352,6 +428,10 @@ export class Decoder {
 		this.#clearCurrentFrame();
 
 		this.#signals.close();
+		this.#showing++;
+		this.#shown?.releaseElement();
+		this.#shown = undefined;
+		this.#out.element.set(undefined);
 	}
 
 	// Whether the WebCodecs video decoder can play this config.
@@ -370,6 +450,11 @@ interface DecoderTrackProps {
 	stats: Signal<Stats | undefined>;
 	lagged: Signal<number>;
 	dropped: Signal<Dropped>;
+
+	// Set to play through this element with Media Source Extensions rather than decode with WebCodecs.
+	element?: HTMLVideoElement;
+	elementFailed?: () => void;
+	elementLagged?: () => void;
 }
 
 // `due` is when, in wall time, a frame waiting for its time should go in.
@@ -384,6 +469,11 @@ class DecoderTrack {
 	stats: Signal<Stats | undefined>;
 	lagged: Signal<number>;
 	dropped: Signal<Dropped>;
+	readonly element: HTMLVideoElement | undefined;
+	// Set by the owner once the element is on show, which then releases it instead of `close`.
+	keepElement = false;
+	#elementFailed: (() => void) | undefined;
+	#elementLagged: (() => void) | undefined;
 
 	timestamp = new Signal<Time.Milli | undefined>(undefined);
 	frame = new Signal<VideoFrame | undefined>(undefined);
@@ -444,6 +534,9 @@ class DecoderTrack {
 		this.stats = props.stats;
 		this.lagged = props.lagged;
 		this.dropped = props.dropped;
+		this.element = props.element;
+		this.#elementFailed = props.elementFailed;
+		this.#elementLagged = props.elementLagged;
 
 		this.#signals.run(this.#run.bind(this));
 	}
@@ -467,7 +560,7 @@ class DecoderTrack {
 		});
 		if (!sub) return;
 
-		const decoder = new VideoDecoder({
+		const init: VideoDecoderInit = {
 			output: async (frame: VideoFrame) => {
 				try {
 					this.decoding.update((count) => Math.max(0, count - 1));
@@ -553,7 +646,24 @@ class DecoderTrack {
 				// The read loop stops at the closed decoder and subscribes again with a new one.
 				console.error("video decoder error", error);
 			},
-		});
+		};
+		const decoder: FrameDecoder = this.element
+			? new ElementDecoder(init, {
+					sync: this.sync,
+					element: this.element,
+					size: () => {
+						const config = this.catalog.peek()?.video?.renditions?.[this.track];
+						return config?.codedWidth && config.codedHeight
+							? { width: config.codedWidth, height: config.codedHeight }
+							: undefined;
+					},
+					failed: () => this.#elementFailed?.(),
+					lagged: () => {
+						this.lagged.update((count) => count + 1);
+						this.#elementLagged?.();
+					},
+				})
+			: new VideoDecoder(init);
 		effect.cleanup(() => {
 			if (decoder.state !== "closed") decoder.close();
 		});
@@ -567,7 +677,7 @@ class DecoderTrack {
 		}
 	}
 
-	#runLegacy(effect: Effect, sub: Moq.Track.Subscriber, decoder: VideoDecoder): void {
+	#runLegacy(effect: Effect, sub: Moq.Track.Subscriber, decoder: FrameDecoder): void {
 		const format =
 			this.config.container.kind === "loc"
 				? new Container.Loc.Format("video")
@@ -652,7 +762,7 @@ class DecoderTrack {
 		});
 	}
 
-	#runCmaf(effect: Effect, sub: Moq.Track.Subscriber, decoder: VideoDecoder): void {
+	#runCmaf(effect: Effect, sub: Moq.Track.Subscriber, decoder: FrameDecoder): void {
 		const container = this.config.container;
 		if (container.kind !== "cmaf") return;
 
@@ -764,7 +874,7 @@ class DecoderTrack {
 		return now !== undefined && this.#decodedThrough !== undefined && this.#decodedThrough < now;
 	}
 
-	#runFeed(effect: Effect, decoder: VideoDecoder): void {
+	#runFeed(effect: Effect, decoder: FrameDecoder): void {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		// The first frame goes at once: it is the picture shown while the clock comes up to it.
 		let started = false;
@@ -782,7 +892,8 @@ class DecoderTrack {
 				if (decoder.state === "closed") return;
 				const next = this.#encoded[0];
 				const ahead = started ? this.#ahead(next.timestamp) : undefined;
-				if (!all && ahead !== undefined && ahead > this.#lead) {
+				// An element buffers what it's given and needs it well ahead of its time, so nothing waits for it.
+				if (!all && !this.element && ahead !== undefined && ahead > this.#lead) {
 					const wait = (ahead - this.#lead) / this.sync.clockRate;
 					next.due = performance.now() + wait;
 					timer = setTimeout(() => feed(), Math.min(wait, FEED_RECHECK));
@@ -926,7 +1037,7 @@ class DecoderTrack {
 		return false;
 	}
 
-	#watchFlush(effect: Effect, decoder: VideoDecoder, config: VideoDecoderConfig): void {
+	#watchFlush(effect: Effect, decoder: FrameDecoder, config: VideoDecoderConfig): void {
 		this.#flush = () => {
 			if (decoder.state !== "configured") return;
 			decoder.reset();
@@ -993,6 +1104,10 @@ class DecoderTrack {
 		});
 	}
 
+	releaseElement(): void {
+		if (this.element) ElementDecoder.release(this.element);
+	}
+
 	close(): void {
 		this.#signals.close();
 
@@ -1000,6 +1115,7 @@ class DecoderTrack {
 			prev?.close();
 			return undefined;
 		});
+		if (!this.keepElement) this.releaseElement();
 	}
 }
 
