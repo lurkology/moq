@@ -35,11 +35,13 @@ import type { Source } from "./source";
 const ELEMENT_LEAD_STEP = Time.Milli(350);
 const ELEMENT_LEAD_MAX = Time.Milli(1050);
 // A lead that has gone this long without the element falling behind comes down a step, a small one since each is a
-// skip in the audio. One that has to go back up this soon after came down too far, and holds twice as long from then.
+// skip in the audio. One that has to go back up this soon after came down too far: it stays a margin above that from
+// then, since the lead that starved had held for a while first, and it holds twice as long.
 const ELEMENT_LEAD_EASE = Time.Milli(50);
 const ELEMENT_LEAD_HOLD = 30_000;
 const ELEMENT_LEAD_HOLD_MAX = 480_000;
 const ELEMENT_LEAD_RELAPSE = 60_000;
+const ELEMENT_LEAD_MARGIN = Time.Milli(150);
 
 // The amount of time to wait before considering the video to be buffering.
 const BUFFERING = Time.Milli(500);
@@ -181,6 +183,7 @@ export class Decoder {
 	#elementLead = new Signal<Time.Milli>(Time.Milli.zero);
 	#elementLags = new Signal(0);
 	#elementHold = ELEMENT_LEAD_HOLD;
+	#elementFloor = Time.Milli.zero;
 	#elementEasedAt = Number.NEGATIVE_INFINITY;
 	// The track whose element is showing, which outlives the track so a paused picture stays up.
 	#shown: DecoderTrack | undefined;
@@ -278,12 +281,12 @@ export class Decoder {
 	#runElementLead(effect: Effect): void {
 		// Paused, the element can't fall behind, so the quiet says nothing.
 		if (!effect.get(this.#viaElement) || !effect.get(this.in.enabled)) return;
-		if (effect.get(this.#elementLead) <= 0) return;
 		effect.get(this.#elementLags);
+		if (effect.get(this.#elementLead) <= this.#elementFloor) return;
 		effect.timer(() => {
 			this.#elementEasedAt = performance.now();
 			this.#elementLead.update((lead) =>
-				Time.Milli.max(Time.Milli.zero, Time.Milli.sub(lead, ELEMENT_LEAD_EASE)),
+				Time.Milli.max(this.#elementFloor, Time.Milli.sub(lead, ELEMENT_LEAD_EASE)),
 			);
 		}, this.#elementHold);
 	}
@@ -340,6 +343,10 @@ export class Decoder {
 			elementLagged: () => {
 				if (performance.now() - this.#elementEasedAt < ELEMENT_LEAD_RELAPSE) {
 					this.#elementHold = Math.min(ELEMENT_LEAD_HOLD_MAX, this.#elementHold * 2);
+					this.#elementFloor = Time.Milli.min(
+						ELEMENT_LEAD_MAX,
+						Time.Milli.add(this.#elementLead.peek(), ELEMENT_LEAD_MARGIN),
+					);
 				}
 				this.#elementLags.update((lags) => lags + 1);
 				this.#elementLead.update((lead) =>
