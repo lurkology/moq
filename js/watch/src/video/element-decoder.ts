@@ -1,6 +1,13 @@
 import type { Sync } from "../sync";
 import { av1Config, avcSample, fragment, initSegment, type Sample, TIMESCALE } from "./fmp4";
 
+const PLACEHOLDER = 2;
+
+/** Whether `frame` is one an ElementDecoder made for its timing, with no picture to draw. */
+export function isPlaceholder(frame: VideoFrame): boolean {
+	return frame.format === "I420" && frame.codedWidth === PLACEHOLDER && frame.codedHeight === PLACEHOLDER;
+}
+
 /** The part of a VideoDecoder a rendition's pipeline drives. */
 export type FrameDecoder = Pick<VideoDecoder, "state" | "decodeQueueSize" | "decode" | "configure" | "reset" | "close">;
 
@@ -198,10 +205,10 @@ export class ElementDecoder implements FrameDecoder {
 			if (this.state !== "configured" || generation !== this.#generation) return;
 			const size = this.#props.size();
 			this.#output(
-				new VideoFrame(new Uint8Array(6), {
+				new VideoFrame(Uint8Array.of(16, 16, 16, 16, 128, 128), {
 					format: "I420",
-					codedWidth: 2,
-					codedHeight: 2,
+					codedWidth: PLACEHOLDER,
+					codedHeight: PLACEHOLDER,
 					timestamp,
 					displayWidth: size?.width ?? 2,
 					displayHeight: size?.height ?? 2,

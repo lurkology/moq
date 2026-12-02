@@ -3,6 +3,7 @@ import { Time } from "@moq/net";
 import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Signal } from "@moq/signals";
 import type { Size } from "./backing";
 import type { Decoder } from "./decoder";
+import { isPlaceholder } from "./element-decoder";
 import { canvasPresentationTransform } from "./presentation";
 import { RenderHost } from "./render-host";
 
@@ -91,8 +92,6 @@ export class Renderer {
 	#presentation = new Signal<Time.Milli | undefined>(undefined);
 	// The canvas's laid out size in device pixels.
 	#box = new Signal<Size | undefined>(undefined);
-	// The decoder's element while it shows the picture, when the canvas is left alone.
-	#element: HTMLVideoElement | undefined;
 	// Frames that came due, and those dropped because the painter was still on an earlier one.
 	#due = 0;
 	#dropped = 0;
@@ -134,10 +133,10 @@ export class Renderer {
 		const element = effect.get(this.decoder.out.element);
 		if (!canvas || !element) return;
 
+		// No background: until the compositor has the element's first frame, the canvas shows through with its last.
 		element.style.cssText =
-			"position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;background:#000";
+			"position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none";
 		canvas.after(element);
-		this.#element = element;
 		this.#presentation.set(Time.Milli(COMPOSITE_MS));
 
 		// The element counts what it shows itself.
@@ -154,7 +153,6 @@ export class Renderer {
 
 		effect.cleanup(() => {
 			element.remove();
-			this.#element = undefined;
 		});
 	}
 
@@ -357,8 +355,9 @@ export class Renderer {
 	}
 
 	#render(ctx: CanvasRenderingContext2D | RenderHost, frame?: VideoFrame, video?: Catalog.Video, due?: number) {
-		// The element is showing this frame, which is only a placeholder for its timing.
-		if (this.#element && frame) return;
+		// A placeholder carries only timing. Until the element has a picture of its own to lay over the canvas, the
+		// last one drawn stays up.
+		if (frame && isPlaceholder(frame)) return;
 
 		if (ctx instanceof RenderHost) {
 			if (frame) ctx.draw(frame.clone(), video, due);
