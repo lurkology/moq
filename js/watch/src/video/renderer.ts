@@ -51,6 +51,9 @@ type RendererOutput = {
 	// The media timestamp of the most recently rendered frame.
 	timestamp: Signal<Time.Milli | undefined>;
 
+	// How many frames have reached the canvas. `timestamp` also moves for a frame a busy painter then drops.
+	drawn: Signal<number>;
+
 	// Whether the canvas should currently download per the configured distance and tab focus.
 	// The owner combines this with `paused` to drive the decoder's `enabled` input.
 	visible: Signal<boolean>;
@@ -65,6 +68,7 @@ export class Renderer {
 	readonly #out: RendererOutput = {
 		frame: new Signal<VideoFrame | undefined>(undefined),
 		timestamp: new Signal<Time.Milli | undefined>(undefined),
+		drawn: new Signal(0),
 		visible: new Signal(false),
 	};
 	readonly out = readonlys(this.#out);
@@ -112,6 +116,7 @@ export class Renderer {
 	}
 
 	#presented(ms: number) {
+		this.#out.drawn.update((count) => count + 1);
 		this.#drawn.push(ms);
 		if (this.#drawn.length < PRESENTED_SAMPLES) return;
 		const median = this.#drawn.sort((a, b) => a - b)[this.#drawn.length >> 1];
