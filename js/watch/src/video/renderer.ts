@@ -136,6 +136,10 @@ export class Renderer {
 		// No background: until the compositor has the element's first frame, the canvas shows through with its last.
 		element.style.cssText =
 			"position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none";
+		// Firefox lays its own picture-in-picture toggle over a video, pointer-events or not, and it takes the clicks
+		// meant for the controls drawn there.
+		element.disablePictureInPicture = true;
+		element.setAttribute("disablepictureinpicture", "");
 		canvas.after(element);
 		this.#presentation.set(Time.Milli(COMPOSITE_MS));
 
