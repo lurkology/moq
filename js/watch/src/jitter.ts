@@ -9,7 +9,8 @@
 //
 // Past a second the trade turns: that much latency costs more than one skip, so the histogram forgets in seconds
 // rather than a minute and the hold is short, and a delay that a few punctual seconds say is too high comes down.
-// One that has to go straight back up doubles the hold, so a connection that spikes every so often isn't sent
+//
+// A delay that has to go straight back up doubles the hold, so a connection that spikes every so often isn't sent
 // through a gap and a skip each time.
 
 /** The lowest delay `"adaptive"` plays at, in ms. */
@@ -23,6 +24,7 @@ const FORGET = 0.98;
 const QUANTILE = 0.97;
 const STEP = 50;
 const HOLD = 30_000;
+const HOLD_MAX = 240_000;
 const FAST_ABOVE = 1000;
 const FAST_FORGET = 0.85;
 const FAST_HOLD = 5000;
@@ -30,7 +32,8 @@ const STALL = 500;
 // A stall within this long of the last is taken for a link that stalls, which costs less to cover than to freeze for
 // every time: from the second on, it is learned like any late window.
 const RECUR = 60_000;
-// a climb back over FAST_ABOVE this soon after coming down from it is taken for the same trouble
+// a climb back this soon after coming down is taken for the same trouble, which the fall itself can bring back: the
+// frames that follow it read as late against the lower delay
 const RELAPSE = 60_000;
 // Lateness is measured from the fastest arrival ever, which one burst of early frames (an encoder flushing at
 // the end of a file, a group replayed at the start) or a path that got slower leaves behind for good. Video
@@ -48,7 +51,9 @@ export class JitterBuffer {
 	#lowSince: number | undefined;
 	#delay = MIN_DELAY;
 	#fastHold = FAST_HOLD;
+	#hold = HOLD;
 	#cameDown: number | undefined;
+	#fellAt: number | undefined;
 	#floor = Infinity;
 	#floorEnd: number | undefined;
 	#lift = 0;
@@ -138,16 +143,25 @@ export class JitterBuffer {
 			this.#cameDown = undefined;
 			if (!fast) this.#fastHold = FAST_HOLD;
 		}
+		if (this.#fellAt !== undefined && now - this.#fellAt >= RELAPSE) {
+			this.#fellAt = undefined;
+			this.#hold = HOLD;
+		}
 		if (want >= this.#delay) {
 			if (want > FAST_ABOVE && !fast && this.#cameDown !== undefined)
 				this.#fastHold = Math.min(this.#fastHold * 2, HOLD);
+			if (want > this.#delay && this.#fellAt !== undefined) {
+				this.#hold = Math.min(this.#hold * 2, HOLD_MAX);
+				this.#fellAt = undefined;
+			}
 			this.#delay = want;
 			this.#lowSince = undefined;
 			return;
 		}
 		this.#lowSince ??= now;
-		if (now - this.#lowSince >= (fast ? this.#fastHold : HOLD)) {
+		if (now - this.#lowSince >= (fast ? this.#fastHold : this.#hold)) {
 			if (fast) this.#cameDown = now;
+			this.#fellAt = now;
 			this.#delay = want;
 			this.#lowSince = undefined;
 		}
