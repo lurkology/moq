@@ -36,6 +36,10 @@ const LAG_REST_MS = 5000;
 // short of frames to decode ahead.
 const SLOW_BEHIND = 0.2;
 const STARVED_AHEAD = 0.1;
+// A decoder starting over at a keyframe, after a seek or a hold, puts the playhead on the clock whichever it is, so
+// this long after one says nothing. With nothing else to go on a lag doesn't count as starved, since a lead raised
+// for nothing is heard and a lag passed over only comes back.
+const SETTLE_MS = 1000;
 // What a full buffer keeps behind the playhead.
 const QUOTA_KEEP = 2;
 
@@ -124,6 +128,7 @@ export class ElementDecoder implements FrameDecoder {
 	#generation = 0;
 	#rebuilt = false;
 	#soughtAt = Number.NEGATIVE_INFINITY;
+	#heldAt = Number.NEGATIVE_INFINITY;
 	// The frames shown as of a second ago, and for how many seconds the element has been showing too few.
 	#shown = 0;
 	#lagging = 0;
@@ -458,7 +463,7 @@ export class ElementDecoder implements FrameDecoder {
 	#starved(): boolean {
 		const late = this.#late.sort((a, b) => a - b);
 		this.#late = [];
-		return late.length === 0 || late[late.length >> 1] < SLOW_BEHIND;
+		return late.length > 0 && late[late.length >> 1] < SLOW_BEHIND;
 	}
 
 	#seek(time: number, force = false): void {
@@ -504,6 +509,7 @@ export class ElementDecoder implements FrameDecoder {
 			// The clock hasn't come up to the data yet, whose first picture shows meanwhile.
 			if (!video.paused) video.pause();
 			if (Math.abs(at - hold) > 0.001 && !video.seeking) this.#seek(hold, true);
+			this.#heldAt = performance.now();
 			return;
 		}
 		this.#holdAt = undefined;
@@ -520,7 +526,7 @@ export class ElementDecoder implements FrameDecoder {
 
 		const index = rangeAt(buffered, at);
 		const diff = want - at;
-		if (!video.seeking && index >= 0) {
+		if (!video.seeking && index >= 0 && performance.now() - Math.max(this.#soughtAt, this.#heldAt) > SETTLE_MS) {
 			// A playhead at the end of what's buffered waits for frames, however far behind the clock that leaves it.
 			this.#late.push(buffered.end(index) - at < STARVED_AHEAD ? 0 : diff);
 			if (this.#late.length > (LAG_SECONDS * 1000) / TICK_MS) this.#late.shift();
