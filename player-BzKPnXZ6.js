@@ -2848,7 +2848,7 @@ function Or(e, t) {
 }
 //#endregion
 //#region src/video/decoder.ts
-var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4, Pr = 6e4, Fr = r.Milli(500), Ir = r.Milli(3e3), Lr = r.Milli(1e3), Rr = r.Milli(1e3), zr = r.Milli(150), Br = r.Milli(1e3), Vr = r.Milli(3e4), Hr = r.Milli(50), Ur = r.Milli(100), Wr = r.Milli(1e3), Gr = r.Milli(3e3), Kr = r.Milli(50), qr = class {
+var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4, Pr = 6e4, Fr = r.Milli(150), Ir = r.Milli(500), Lr = r.Milli(3e3), Rr = r.Milli(1e3), zr = r.Milli(1e3), Br = r.Milli(150), Vr = r.Milli(1e3), Hr = r.Milli(3e4), Ur = r.Milli(50), Wr = r.Milli(100), Gr = r.Milli(1e3), Kr = r.Milli(3e3), qr = r.Milli(50), Jr = class {
 	in;
 	source;
 	sync;
@@ -2877,70 +2877,71 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 	#r = new a(r.Milli.zero);
 	#i = new a(0);
 	#a = Mr;
-	#o = -Infinity;
-	#s;
-	#c = 0;
-	#l = new a(void 0);
+	#o = r.Milli.zero;
+	#s = -Infinity;
+	#c;
+	#l = 0;
 	#u = new a(void 0);
-	#d;
-	#f = new i();
-	#p() {
+	#d = new a(void 0);
+	#f;
+	#p = new i();
+	#m() {
 		this.#e.frame.update((e) => {
 			e?.close();
 		}), this.#e.timestamp.set(void 0);
 	}
 	constructor(e) {
-		this.in = { enabled: o(e?.enabled ?? !0) }, this.source = e.source, this.sync = e.sync, this.#f.cleanup(this.sync.register(this.out.jitter)), this.#d = this.#f.computed((e) => {
+		this.in = { enabled: o(e?.enabled ?? !0) }, this.source = e.source, this.sync = e.sync, this.#p.cleanup(this.sync.register(this.out.jitter)), this.#f = this.#p.computed((e) => {
 			let t = e.get(this.source.out.track), n = e.get(this.source.out.config);
 			if (t !== void 0 && n !== void 0) return e.get(this.source.out.available)[t] === n ? {
 				track: t,
 				identity: B(n)
-			} : this.#d?.peek();
-		}), this.#f.run(this.#h.bind(this)), this.#f.run(this.#g.bind(this)), this.#f.run(this.#_.bind(this)), this.#f.run(this.#v.bind(this)), this.#f.run(this.#y.bind(this)), this.#f.run(this.#b.bind(this));
+			} : this.#f?.peek();
+		}), this.#p.run(this.#g.bind(this)), this.#p.run(this.#_.bind(this)), this.#p.run(this.#v.bind(this)), this.#p.run(this.#y.bind(this)), this.#p.run(this.#b.bind(this)), this.#p.run(this.#x.bind(this));
 	}
 	preferElement() {
 		if (this.#n) return !1;
 		let e = this.source.out.config.peek();
 		return !e || !Z.supported(e) ? !1 : (this.#t.set(!0), !0);
 	}
-	#m(e) {
-		let t = ++this.#c, n = () => {
-			t === this.#c && this.#s !== e && (this.#s?.releaseElement(), this.#s = e, this.#e.element.set(e?.element));
+	#h(e) {
+		let t = ++this.#l, n = () => {
+			t === this.#l && this.#c !== e && (this.#c?.releaseElement(), this.#c = e, this.#e.element.set(e?.element));
 		}, r = e?.element;
 		!r || r.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? n() : r.addEventListener("loadeddata", n, { once: !0 });
 	}
-	#h(e) {
+	#g(e) {
 		let t = (t, n) => {
 			if (t === void 0 || n === void 0) return;
 			let r = e.get(n)?.video?.renditions?.[t];
 			return r && Sr(r);
-		}, n = e.get(this.#l), i = t(n?.track, n?.catalog), a = e.get(this.#u), o = wr({
+		}, n = e.get(this.#u), i = t(n?.track, n?.catalog), a = e.get(this.#d), o = wr({
 			active: i,
 			pending: t(a?.track, a?.catalog)
 		}), s = e.get(this.#t) ? e.get(this.#r) : r.Milli.zero;
 		e.set(this.#e.jitter, s > 0 ? r.Milli.add(o ?? r.Milli.zero, s) : o);
 	}
-	#g(e) {
-		!e.get(this.#t) || !e.get(this.in.enabled) || e.get(this.#r) <= 0 || (e.get(this.#i), e.timer(() => {
-			this.#o = performance.now(), this.#r.update((e) => r.Milli.max(r.Milli.zero, r.Milli.sub(e, jr)));
+	#_(e) {
+		!e.get(this.#t) || !e.get(this.in.enabled) || (e.get(this.#i), !(e.get(this.#r) <= this.#o) && e.timer(() => {
+			this.#s = performance.now(), this.#r.update((e) => r.Milli.max(this.#o, r.Milli.sub(e, jr)));
 		}, this.#a));
 	}
-	#_(e) {
+	#v(e) {
 		let t = e.get(this.#t), n = e.getAll([
 			this.in.enabled,
 			this.source.in.broadcast,
-			this.#d
+			this.#f
 		]);
 		if (!n) {
-			this.#l.set(void 0);
+			this.#u.set(void 0);
 			return;
 		}
 		let [i, a, { track: o, identity: s }] = n, c = a.relativeBroadcast(e, s.broadcast);
 		if (!c) {
-			this.#l.set(void 0), this.#p(), this.#m(void 0), this.#e.buffered.set([]);
+			this.#u.set(void 0), this.#m(), this.#h(void 0), this.#e.buffered.set([]);
 			return;
 		}
-		let l = this.source.out.catalog.peek(), u = t && !l?.rotation && !l?.flip && Z.supported(s.decoder) && typeof document < "u" ? document.createElement("video") : void 0, d = new Jr({
+		let l = this.source.out.catalog.peek(), u = t && !l?.rotation && !l?.flip && Z.supported(s.decoder) && typeof document < "u" ? document.createElement("video") : void 0, d = new Yr({
 			sync: this.sync,
 			broadcast: c,
 			track: o,
@@ -2954,17 +2955,17 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 				this.#n = !0, this.#t.set(!1);
 			},
 			elementLagged: () => {
-				performance.now() - this.#o < Pr && (this.#a = Math.min(Nr, this.#a * 2)), this.#i.update((e) => e + 1), this.#r.update((e) => r.Milli.min(Ar, r.Milli.add(e, kr)));
+				performance.now() - this.#s < Pr && (this.#a = Math.min(Nr, this.#a * 2), this.#o = r.Milli.min(Ar, r.Milli.add(this.#r.peek(), Fr))), this.#i.update((e) => e + 1), this.#r.update((e) => r.Milli.min(Ar, r.Milli.add(e, kr)));
 			}
 		});
-		e.set(this.#u, {
+		e.set(this.#d, {
 			track: o,
 			catalog: a.out.catalog
 		}), e.cleanup(() => d?.close()), e.interval(() => {
-			d && this.#l.peek() && d.skipBacklog();
-		}, Ir), e.run((e) => {
+			d && this.#u.peek() && d.skipBacklog();
+		}, Lr), e.run((e) => {
 			if (!d) return;
-			let t = e.get(this.#l);
+			let t = e.get(this.#u);
 			if (t && !e.get(this.#e.stalled)) {
 				let n = e.get(d.timestamp);
 				if (n === void 0 || !Cr({
@@ -2972,21 +2973,21 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 					active: e.get(t.timestamp)
 				})) return;
 			}
-			this.#l.set(d), this.#u.set(void 0), d = void 0, e.close();
+			this.#u.set(d), this.#d.set(void 0), d = void 0, e.close();
 		});
 	}
-	#v(e) {
-		let t = e.get(this.#l);
+	#y(e) {
+		let t = e.get(this.#u);
 		if (!t) {
 			this.#e.buffered.set([]), this.#e.decoding.set(0), this.#e.held.set(0);
 			return;
 		}
-		e.cleanup(() => t.close()), t.element && (t.keepElement = !0, this.#m(t)), e.run((e) => {
+		e.cleanup(() => t.close()), t.element && (t.keepElement = !0, this.#h(t)), e.run((e) => {
 			let n = e.get(t.frame);
-			n && (t.element || this.#m(void 0), this.#e.timestamp.set(r.Milli.fromMicro(n.timestamp)), this.#e.frame.update((e) => (e?.close(), n.clone())));
+			n && (t.element || this.#h(void 0), this.#e.timestamp.set(r.Milli.fromMicro(n.timestamp)), this.#e.frame.update((e) => (e?.close(), n.clone())));
 		}), e.proxy(this.#e.buffered, t.buffered), e.proxy(this.#e.decoding, t.decoding), e.proxy(this.#e.held, t.held);
 	}
-	#y(e) {
+	#b(e) {
 		let t = e.get(this.source.out.catalog);
 		if (!t) return;
 		let n = t.display;
@@ -3003,7 +3004,7 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 			height: r.displayHeight
 		}, t.rotation));
 	}
-	#b(e) {
+	#x(e) {
 		if (e.get(this.in.enabled)) {
 			if (!e.get(this.#e.frame)) {
 				this.#e.stalled.set(!0);
@@ -3011,14 +3012,14 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 			}
 			this.#e.stalled.set(!1), e.timer(() => {
 				this.#e.stalled.set(!0);
-			}, Fr);
+			}, Ir);
 		}
 	}
 	close() {
-		this.#p(), this.#f.close(), this.#c++, this.#s?.releaseElement(), this.#s = void 0, this.#e.element.set(void 0);
+		this.#m(), this.#p.close(), this.#l++, this.#c?.releaseElement(), this.#c = void 0, this.#e.element.set(void 0);
 	}
-	static supported = Yr;
-}, Jr = class {
+	static supported = Xr;
+}, Yr = class {
 	sync;
 	broadcast;
 	track;
@@ -3040,7 +3041,7 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 	#i = /* @__PURE__ */ new Map();
 	#a;
 	#o = [];
-	#s = Ur;
+	#s = Wr;
 	buffered = new a([]);
 	#c = new a([]);
 	#l = 0;
@@ -3248,7 +3249,7 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 				let a = this.#n[0], s = r ? this.#O(a.timestamp) : void 0;
 				if (!e && !this.element && s !== void 0 && s > this.#s) {
 					let e = (s - this.#s) / this.sync.clockRate;
-					a.due = performance.now() + e, n = setTimeout(() => i(), Math.min(e, Kr));
+					a.due = performance.now() + e, n = setTimeout(() => i(), Math.min(e, qr));
 					return;
 				}
 				if (this.#y && a.chunk.type === "key" && this.#d !== void 0 && a.group > this.#d && (this.#y = !1, this.#T())) {
@@ -3289,9 +3290,9 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 		let t = performance.now(), n = (t - e.at) * this.sync.clockRate;
 		for (this.#o.push({
 			at: t,
-			lead: Math.min(Wr, n + Hr + e.reorder + e.late)
-		}); this.#o[0].at < t - Gr;) this.#o.shift();
-		let r = Ur;
+			lead: Math.min(Gr, n + Ur + e.reorder + e.late)
+		}); this.#o[0].at < t - Kr;) this.#o.shift();
+		let r = Wr;
 		for (let e of this.#o) r = Math.max(r, e.lead);
 		this.#s = r;
 	}
@@ -3305,15 +3306,15 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 		let t = this.sync.now();
 		if (t === void 0 || this.#f !== void 0 || this.#g === void 0 || e < this.#g) return !1;
 		let n = r.Milli.sub(t, e);
-		if (n < Lr) return this.#h = void 0, !1;
+		if (n < Rr) return this.#h = void 0, !1;
 		let i = r.Milli.now();
 		if (!this.#h) return this.#h = {
 			at: i,
 			lag: n
 		}, !1;
-		if (i - this.#h.at < Rr) return !1;
+		if (i - this.#h.at < zr) return !1;
 		let a = this.#h.lag - n;
-		return this.#h = a > Rr / 2 ? {
+		return this.#h = a > zr / 2 ? {
 			at: i,
 			lag: n
 		} : void 0, this.#h === void 0;
@@ -3322,7 +3323,7 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 		let t = this.sync.now();
 		if (t === void 0 || this.#f !== void 0 || this.#y || this.#g === void 0 || e < this.#g) return;
 		let n = r.Milli.sub(t, e), i = r.Milli.now();
-		if (n < zr) {
+		if (n < Br) {
 			this.#_ = void 0;
 			return;
 		}
@@ -3333,10 +3334,10 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 			};
 			return;
 		}
-		if (i - this.#_.at < Br) return;
+		if (i - this.#_.at < Vr) return;
 		let a = (this.#_.lag - n) / (i - this.#_.at);
-		if (this.#_ = void 0, a * 2 * Br >= n) return;
-		let o = i - this.#v < Vr;
+		if (this.#_ = void 0, a * 2 * Vr >= n) return;
+		let o = i - this.#v < Hr;
 		return this.#v = i, o ? "again" : "once";
 	}
 	#F(e, t) {
@@ -3387,7 +3388,7 @@ var kr = r.Milli(350), Ar = r.Milli(1050), jr = r.Milli(50), Mr = 3e4, Nr = 48e4
 		}), this.keepElement || this.releaseElement();
 	}
 };
-async function Yr(e) {
+async function Xr(e) {
 	if (!c.containerSupported(e.container)) {
 		let t = e.container.kind === "unknown" ? e.container.raw.kind : e.container.kind;
 		return console.warn(`video: ignoring rendition with unknown container: ${t}`), !1;
@@ -3419,10 +3420,10 @@ async function Yr(e) {
 	}
 	return !1;
 }
-Object.assign(Yr, { [qn]: Xn });
+Object.assign(Xr, { [qn]: Xn });
 //#endregion
 //#region src/video/render-worker.ts?worklet
-var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = globalThis.performance;\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance$1.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance$1.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance$1.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nconst performance = globalThis.performance;\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), Zr = URL.createObjectURL(Xr), Qr = globalThis.performance, $r = /* @__PURE__ */ new WeakMap(), ei = new FinalizationRegistry((e) => e.terminate()), $ = class e {
+var Zr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = globalThis.performance;\n/**\n* The canvas size to paint `display` at: the picture fitted into `box` (device pixels) times `scale`, never\n* larger than the source. A canvas that holds every source pixel of a 4K picture shown at 1000px costs a software\n* renderer its frame rate converting pixels nobody sees.\n*/\nfunction backing(display, box, scale) {\n	if (!box || box.width <= 0 || box.height <= 0) return display;\n	const fit = Math.min(1, scale * Math.min(box.width / display.width, box.height / display.height));\n	return {\n		width: Math.max(1, Math.round(display.width * fit)),\n		height: Math.max(1, Math.round(display.height * fit))\n	};\n}\nconst LEVELS = [\n	{\n		scale: 2,\n		smooth: true\n	},\n	{\n		scale: 2,\n		smooth: false\n	},\n	{\n		scale: 1,\n		smooth: true\n	},\n	{\n		scale: 1,\n		smooth: false\n	}\n];\nconst BUDGET_MS = 16;\nconst SAMPLES = 30;\nconst WARMUP_MS = 2e3;\n/**\n* Steps the paint down from the sharpest level while the median draw runs over budget, then stays. When no level\n* keeps up, settles on the fastest, unless a sharper one is within 10% of it.\n*/\nvar Ladder = class {\n	#level = 0;\n	#samples = [];\n	#tried = [];\n	#settled = false;\n	#from = performance$1.now() + WARMUP_MS;\n	get scale() {\n		return LEVELS[this.#level].scale;\n	}\n	get smooth() {\n		return LEVELS[this.#level].smooth;\n	}\n	/** Records one draw's duration; true when the level changed. */\n	record(ms) {\n		if (this.#settled || performance$1.now() < this.#from) return false;\n		this.#samples.push(ms);\n		if (this.#samples.length < SAMPLES) return false;\n		const sorted = this.#samples.sort((a, b) => a - b);\n		const median = sorted[sorted.length >> 1];\n		this.#samples = [];\n		this.#tried[this.#level] = median;\n		if (median <= BUDGET_MS) {\n			this.#settled = true;\n			return false;\n		}\n		if (this.#level < LEVELS.length - 1) {\n			this.#level++;\n			return true;\n		}\n		let best = 0;\n		for (let i = 1; i < this.#tried.length; i++) if (this.#tried[i] < this.#tried[best] * .9) best = i;\n		this.#settled = true;\n		const changed = best !== this.#level;\n		this.#level = best;\n		return changed;\n	}\n	reset() {\n		this.#level = 0;\n		this.#samples = [];\n		this.#tried = [];\n		this.#settled = false;\n		this.#from = performance$1.now() + WARMUP_MS;\n	}\n};\n//#endregion\n//#region src/video/presentation.ts\nfunction normalizeVideoRotation(rotation = 0) {\n	const normalized = (rotation % 360 + 360) % 360;\n	return Math.round(normalized / 90) % 4 * 90;\n}\n/** Return dimensions after applying a clockwise quarter-turn. */\nfunction rotateVideoDimensions(dimensions, rotation = 0) {\n	const normalized = normalizeVideoRotation(rotation);\n	return normalized === 90 || normalized === 270 ? {\n		width: dimensions.height,\n		height: dimensions.width\n	} : {\n		width: dimensions.width,\n		height: dimensions.height\n	};\n}\nfunction clean(value) {\n	return Object.is(value, -0) ? 0 : value;\n}\nfunction flipMatrix(matrix, width) {\n	const [a, b, c, d, e, f] = matrix;\n	return [\n		clean(-a),\n		clean(b),\n		clean(-c),\n		clean(d),\n		clean(width - e),\n		clean(f)\n	];\n}\n/** Return the canvas transform needed to render a catalog video presentation. */\nfunction canvasPresentationTransform(output, video) {\n	const rotation = normalizeVideoRotation(video?.rotation);\n	const source = rotateVideoDimensions(output, rotation);\n	let matrix;\n	switch (rotation) {\n		case 90:\n			matrix = [\n				0,\n				1,\n				-1,\n				0,\n				output.width,\n				0\n			];\n			break;\n		case 180:\n			matrix = [\n				-1,\n				0,\n				0,\n				-1,\n				output.width,\n				output.height\n			];\n			break;\n		case 270:\n			matrix = [\n				0,\n				-1,\n				1,\n				0,\n				0,\n				output.height\n			];\n			break;\n		default: matrix = [\n			1,\n			0,\n			0,\n			1,\n			0,\n			0\n		];\n	}\n	if (video?.flip) matrix = flipMatrix(matrix, output.width);\n	return {\n		matrix,\n		source\n	};\n}\n//#endregion\n//#region src/video/render-worker.ts\nconst performance = globalThis.performance;\nlet ctx = null;\nlet display;\nlet box;\nconst ladder = new Ladder();\nfunction clear(target) {\n	target.fillStyle = \"#000\";\n	target.fillRect(0, 0, target.canvas.width, target.canvas.height);\n}\nfunction fit() {\n	if (!ctx || !display) return;\n	const canvas = ctx.canvas;\n	const size = backing(display, box, ladder.scale);\n	if (canvas.width !== size.width || canvas.height !== size.height) {\n		const last = canvas.width > 0 && canvas.height > 0 ? canvas.transferToImageBitmap() : void 0;\n		canvas.width = size.width;\n		canvas.height = size.height;\n		if (last) {\n			ctx.drawImage(last, 0, 0, size.width, size.height);\n			last.close();\n		}\n	}\n	ctx.imageSmoothingEnabled = ladder.smooth;\n}\nself.onmessage = (event) => {\n	const msg = event.data;\n	switch (msg.type) {\n		case \"init\":\n			ctx = msg.canvas.getContext(\"2d\", { alpha: false });\n			break;\n		case \"resize\":\n			if (display?.width !== msg.display.width || display?.height !== msg.display.height || box?.width !== msg.box?.width || box?.height !== msg.box?.height) ladder.reset();\n			display = msg.display;\n			box = msg.box;\n			fit();\n			break;\n		case \"clear\":\n			if (ctx) clear(ctx);\n			break;\n		case \"frame\": {\n			const { frame, rotation, flip } = msg;\n			try {\n				if (!ctx) break;\n				const start = performance.now();\n				ctx.save();\n				if (rotation) clear(ctx);\n				if (!rotation) {\n					if (flip) {\n						ctx.scale(-1, 1);\n						ctx.translate(-ctx.canvas.width, 0);\n					}\n					ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);\n				} else {\n					const transform = canvasPresentationTransform(ctx.canvas, {\n						rotation,\n						flip\n					});\n					ctx.setTransform(...transform.matrix);\n					ctx.drawImage(frame, 0, 0, transform.source.width, transform.source.height);\n				}\n				ctx.restore();\n				if (ladder.record(performance.now() - start)) fit();\n			} finally {\n				frame.close();\n				self.postMessage({ type: \"drawn\" });\n			}\n			break;\n		}\n	}\n};\n//#endregion\n"], { type: "application/javascript" }), Qr = URL.createObjectURL(Zr), $r = globalThis.performance, ei = /* @__PURE__ */ new WeakMap(), ti = new FinalizationRegistry((e) => e.terminate()), $ = class e {
 	#e;
 	#t = !1;
 	#n = !1;
@@ -3433,25 +3434,25 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 	#s;
 	#c = 0;
 	constructor(e) {
-		this.#e = new Worker(Zr, { type: "module" });
+		this.#e = new Worker(Qr, { type: "module" });
 		let t = e.transferControlToOffscreen();
 		this.#e.onerror = (e) => {
 			console.error("moq-watch: render worker failed", e.message), this.#n = !0, this.#t = !1, this.#r?.frame.close(), this.#r = void 0;
 		}, this.#e.onmessage = () => {
-			this.#t = !1, this.#i !== void 0 && this.#a?.(Qr.now() - this.#i), this.#i = void 0;
+			this.#t = !1, this.#i !== void 0 && this.#a?.($r.now() - this.#i), this.#i = void 0;
 			let e = this.#r;
 			this.#r = void 0, e && this.draw(e.frame, e.video, e.due);
 		}, this.#l({
 			type: "init",
 			canvas: t
-		}, [t]), ei.register(e, this.#e);
+		}, [t]), ti.register(e, this.#e);
 	}
 	static for(t) {
-		let n = $r.get(t);
+		let n = ei.get(t);
 		if (n) return n;
 		if (!(typeof Worker > "u" || typeof t.transferControlToOffscreen != "function")) try {
 			let n = new e(t);
-			return $r.set(t, n), n;
+			return ei.set(t, n), n;
 		} catch (e) {
 			console.warn("moq-watch: rendering on the main thread", e);
 			return;
@@ -3500,7 +3501,7 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 	#l(e, t = []) {
 		this.#e.postMessage(e, t);
 	}
-}, ti = globalThis.performance, ni = 16, ri = 60, ii = 10, ai = 2, oi = .15, si = 4, ci = 20, li = .01, ui = class {
+}, ni = globalThis.performance, ri = 16, ii = 60, ai = 10, oi = 2, si = .15, ci = 4, li = 20, ui = .01, di = class {
 	decoder;
 	in;
 	#e = {
@@ -3536,7 +3537,7 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 	#u(e) {
 		let t = e.get(this.in.canvas), n = e.get(this.decoder.out.element);
 		if (!t || !n) return;
-		n.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none", t.after(n), this.#a.set(r.Milli(ni));
+		n.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none", n.disablePictureInPicture = !0, n.setAttribute("disablepictureinpicture", ""), t.after(n), this.#a.set(r.Milli(ri));
 		let i = n.getVideoPlaybackQuality();
 		e.interval(() => {
 			let e = n.getVideoPlaybackQuality(), t = e.totalVideoFrames - e.droppedVideoFrames - (i.totalVideoFrames - i.droppedVideoFrames);
@@ -3551,15 +3552,15 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 		let n = this.#s, r = this.#c + t.dropped, i = 0;
 		e.interval(() => {
 			let e = this.#s - n, a = this.#c + t.dropped - r;
-			n += e, r += a, i = !document.hidden && e >= ci && a >= e * oi ? i + 1 : 0, !(i < si) && (i = 0, this.decoder.preferElement() && console.debug("moq-watch: the painter can't keep up, playing through MSE"));
+			n += e, r += a, i = !document.hidden && e >= li && a >= e * si ? i + 1 : 0, !(i < ci) && (i = 0, this.decoder.preferElement() && console.debug("moq-watch: the painter can't keep up, playing through MSE"));
 		}, 1e3);
 	}
 	#f(e) {
-		if (this.#e.drawn.update((e) => e + 1), this.#i.push(e), this.#i.length < ri) return;
+		if (this.#e.drawn.update((e) => e + 1), this.#i.push(e), this.#i.length < ii) return;
 		let t = this.#i.sort((e, t) => e - t)[this.#i.length >> 1];
 		this.#i = [];
-		let n = r.Milli(Math.round(t + ni)), i = this.#a.peek();
-		(i === void 0 || Math.abs(n - i) >= ii) && this.#a.set(n);
+		let n = r.Milli(Math.round(t + ri)), i = this.#a.peek();
+		(i === void 0 || Math.abs(n - i) >= ai) && this.#a.set(n);
 	}
 	#p(e) {
 		let t = e.getAll([this.#t, this.decoder.out.display]);
@@ -3613,11 +3614,11 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 		}, o;
 		try {
 			o = new IntersectionObserver(a, {
-				threshold: li,
+				threshold: ui,
 				rootMargin: t
 			});
 		} catch {
-			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: li });
+			console.warn(`moq-watch: invalid visible margin "${t}", using "0px"`), o = new IntersectionObserver(a, { threshold: ui });
 		}
 		i(), e.event(document, "visibilitychange", i), o.observe(n), e.cleanup(() => o.disconnect()), e.cleanup(() => this.#e.visible.set(!1));
 	}
@@ -3628,8 +3629,8 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 		if (!n) this.#_();
 		else if (n !== this.#r) for (this.#n.push({
 			frame: n.clone(),
-			due: ti.now()
-		}), this.#s++; this.#n.length > ai;) this.#n.shift()?.frame.close();
+			due: ni.now()
+		}), this.#s++; this.#n.length > oi;) this.#n.shift()?.frame.close();
 		this.#r = n;
 		let a, o = () => {
 			if (a = void 0, !n) {
@@ -3669,7 +3670,7 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 				let r = Or(e.canvas, n);
 				e.setTransform(...r.matrix), e.drawImage(t, 0, 0, r.source.width, r.source.height);
 			}
-			e.restore(), r !== void 0 && this.#f(ti.now() - r);
+			e.restore(), r !== void 0 && this.#f(ni.now() - r);
 		}
 	}
 	close() {
@@ -3680,7 +3681,7 @@ var Xr = new Blob(["//#region src/video/backing.ts\nconst performance$1 = global
 };
 //#endregion
 //#region src/video/source.ts
-function di(e) {
+function fi(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) if (a.codedWidth && a.codedHeight) {
@@ -3696,7 +3697,7 @@ function di(e) {
 		return n.sort((e, t) => t.size - e.size), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.size - t.size), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function fi(e, t) {
+function pi(e, t) {
 	return (n) => {
 		let r = [], i = [];
 		for (let [a, o] of n) {
@@ -3713,7 +3714,7 @@ function fi(e, t) {
 		return r.sort((e, t) => t.size - e.size), r.length > 0 ? r.map((e) => e.name) : i.length > 0 ? (i.sort((e, t) => e.size - t.size), [i[0].name]) : n.map(([e]) => e);
 	};
 }
-function pi(e) {
+function mi(e) {
 	return (t) => {
 		let n = [], r = [];
 		for (let [i, a] of t) a.bitrate != null && a.bitrate <= e ? n.push({
@@ -3726,7 +3727,7 @@ function pi(e) {
 		return n.sort((e, t) => t.bitrate - e.bitrate), n.length > 0 ? n.map((e) => e.name) : r.length > 0 ? (r.sort((e, t) => e.bitrate - t.bitrate), [r[0].name]) : t.map(([e]) => e);
 	};
 }
-function mi(e) {
+function hi(e) {
 	let t = e[0];
 	for (let n of e) {
 		let [, e] = n, [, r] = t, i = (e.codedWidth ?? 0) * (e.codedHeight ?? 0), a = (r.codedWidth ?? 0) * (r.codedHeight ?? 0);
@@ -3738,15 +3739,15 @@ function mi(e) {
 	}
 	return t[0];
 }
-function hi(e) {
+function gi(e) {
 	let t = Object.entries(e).filter(([, e]) => !e.stalled);
 	if (t.length > 0) return Object.fromEntries(t);
 	let n = Object.entries(e);
 	if (n.length === 0) return {};
-	let r = pi(0)(n), i = r.length === 1 ? r[0] : fi(0, 0)(n)[0];
+	let r = mi(0)(n), i = r.length === 1 ? r[0] : pi(0, 0)(n)[0];
 	return { [i]: e[i] };
 }
-var gi = class {
+var _i = class {
 	in;
 	#e = {
 		catalog: new a(void 0),
@@ -3815,7 +3816,7 @@ var gi = class {
 			e.set(this.#e.track, n.name), e.set(this.#e.config, r);
 			return;
 		}
-		let r = hi(t);
+		let r = gi(t);
 		if (Object.keys(r).length === 0) return;
 		let i = n;
 		if (!n?.bitrate) {
@@ -3838,7 +3839,7 @@ var gi = class {
 		if (n.length === 0) return;
 		if (n.length === 1) return n[0][0];
 		let r = [];
-		if (t?.pixels != null && r.push(di(t.pixels)), (t?.width != null || t?.height != null) && r.push(fi(t.width, t.height)), t?.bitrate != null && r.push(pi(t.bitrate)), r.length === 0) return mi(n);
+		if (t?.pixels != null && r.push(fi(t.pixels)), (t?.width != null || t?.height != null) && r.push(pi(t.width, t.height)), t?.bitrate != null && r.push(mi(t.bitrate)), r.length === 0) return hi(n);
 		let i = r.map((e) => e(n)), a = i.map((e) => new Set(e));
 		for (let e of i[0]) if (a.every((t) => t.has(e))) return e;
 		console.warn("conflicting rendition filters, no rendition satisfies all criteria");
@@ -3846,7 +3847,7 @@ var gi = class {
 	close() {
 		this.#t.close();
 	}
-}, _i = class {
+}, vi = class {
 	in;
 	broadcast;
 	sync;
@@ -3880,10 +3881,10 @@ var gi = class {
 			target: o(e.target),
 			captions: o(e.captions)
 		}), this.broadcast = new Nn(this.in), this.#r.cleanup(() => this.broadcast.close());
-		let t = new gi({
+		let t = new _i({
 			broadcast: this.broadcast,
 			target: this.in.target,
-			supported: qr.supported,
+			supported: Jr.supported,
 			probe: this.in.probe
 		}), i = new Sn({
 			broadcast: this.broadcast,
@@ -3898,7 +3899,7 @@ var gi = class {
 			delay: this.in.delay,
 			buffer: this.in.buffer,
 			probe: this.in.probe
-		}), this.#r.cleanup(() => this.sync.close()), this.video = new qr({
+		}), this.#r.cleanup(() => this.sync.close()), this.video = new Jr({
 			source: t,
 			sync: this.sync,
 			enabled: this.#e
@@ -3913,7 +3914,7 @@ var gi = class {
 			volume: this.in.volume,
 			muted: this.in.muted,
 			paused: this.in.paused
-		}), this.renderer = new ui({
+		}), this.renderer = new di({
 			decoder: this.video,
 			canvas: this.in.canvas,
 			visible: this.in.visible
@@ -3945,6 +3946,6 @@ var gi = class {
 	}
 };
 //#endregion
-export { _n as _, Kn as a, Ve as b, Hn as c, Vn as d, Rn as f, xn as g, Sn as h, qr as i, zn as l, Mn as m, gi as n, Gn as o, Nn as p, ui as r, Un as s, _i as t, Bn as u, Me as v, Ee as y };
+export { _n as _, Kn as a, Ve as b, Hn as c, Vn as d, Rn as f, xn as g, Sn as h, Jr as i, zn as l, Mn as m, _i as n, Gn as o, Nn as p, di as r, Un as s, vi as t, Bn as u, Me as v, Ee as y };
 
-//# sourceMappingURL=player-D0WyXJm5.js.map
+//# sourceMappingURL=player-BzKPnXZ6.js.map
