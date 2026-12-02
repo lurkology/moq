@@ -47,6 +47,20 @@ const LAG_FOR = Time.Milli(1000);
 const DRIFT = Time.Milli(150);
 const DRIFT_FOR = Time.Milli(1000);
 const DRIFT_EVERY = Time.Milli(10000);
+// A drift skip that comes again this soon after the last is a decoder that can't keep up rather than a backlog it
+// joined with, so it counts as `lagged` too, which an owner adapting by decode speed steps down on.
+const DRIFT_REPEAT = Time.Milli(30000);
+
+// Encoded frames go to the decoder only this far ahead of their time, plus what the decoder has lately taken from
+// feed to output, rather than as they arrive. Fed at once, the delay's worth of decoded frames (half a second, 30
+// at 60 fps, 400 MB at 4K) waits on the clock, and a hardware decoder that draws its pictures from a fixed pool
+// runs short of them and slows down.
+const LEAD = Time.Milli(50);
+const MIN_LEAD = Time.Milli(100);
+// How fast the learned feed-to-output time comes back down, per frame decoded.
+const LEAD_DECAY = 0.5;
+// The longest a held frame waits before looking at the clock again, which a rewind or a jump moves.
+const FEED_RECHECK = Time.Milli(50);
 
 export type DecoderInput = {
 	/** Whether to download the video track. Defaults to true; the parent may wire it from the renderer's output. */
@@ -70,6 +84,21 @@ export interface Stats {
 	bytesReceived: number;
 }
 
+/** Cumulative counts of the frames the decoder dropped, by why. */
+export interface Dropped {
+	/** Decoded after a newer frame was already shown. */
+	late: number;
+
+	/** Decoded a second or more behind the playhead, which skipped the rest of the group. */
+	behind: number;
+
+	/** Decoded far enough behind the audio, for long enough, that the rest of the group was skipped. */
+	drift: number;
+
+	/** Never decoded: the rest of a group a skip passed over, or held by the decoder when it was flushed. */
+	skipped: number;
+}
+
 type DecoderOutput = {
 	// The current frame to render.
 	frame: Signal<VideoFrame | undefined>;
@@ -85,6 +114,13 @@ type DecoderOutput = {
 
 	// How many times a rendition dropped its backlog because it decodes slower than real time.
 	lagged: Signal<number>;
+
+	dropped: Signal<Dropped>;
+
+	// The active rendition's frames given to the decoder and not out of it yet, and those decoded and waiting for
+	// their time.
+	decoding: Signal<number>;
+	held: Signal<number>;
 
 	// The rendition delay Sync must cover while switching tracks.
 	jitter: Signal<Time.Milli | undefined>;
@@ -106,6 +142,9 @@ export class Decoder {
 		stalled: new Signal<boolean>(false),
 		stats: new Signal<Stats | undefined>(undefined),
 		lagged: new Signal<number>(0),
+		dropped: new Signal<Dropped>({ late: 0, behind: 0, drift: 0, skipped: 0 }),
+		decoding: new Signal<number>(0),
+		held: new Signal<number>(0),
 		jitter: new Signal<Time.Milli | undefined>(undefined),
 		buffered: new Signal<Container.BufferedRanges>([]),
 	};
@@ -200,6 +239,7 @@ export class Decoder {
 			config: identity.decoder,
 			stats: this.#out.stats,
 			lagged: this.#out.lagged,
+			dropped: this.#out.dropped,
 			catalog: broadcast.out.catalog,
 		});
 		effect.set(this.#pending, { track, catalog: broadcast.out.catalog });
@@ -242,6 +282,8 @@ export class Decoder {
 		if (!active) {
 			// Clear stale data when disabled (e.g. paused or not visible).
 			this.#out.buffered.set([]);
+			this.#out.decoding.set(0);
+			this.#out.held.set(0);
 			return;
 		}
 
@@ -259,6 +301,8 @@ export class Decoder {
 			});
 		});
 		effect.proxy(this.#out.buffered, active.buffered);
+		effect.proxy(this.#out.decoding, active.decoding);
+		effect.proxy(this.#out.held, active.held);
 	}
 
 	#runDisplay(effect: Effect): void {
@@ -318,7 +362,10 @@ interface DecoderTrackProps {
 
 	stats: Signal<Stats | undefined>;
 	lagged: Signal<number>;
+	dropped: Signal<Dropped>;
 }
+
+type Encoded = { chunk: EncodedVideoChunk; group: number; timestamp: Time.Milli };
 
 class DecoderTrack {
 	sync: Sync;
@@ -328,9 +375,22 @@ class DecoderTrack {
 	catalog: Getter<Catalog.Root | undefined>;
 	stats: Signal<Stats | undefined>;
 	lagged: Signal<number>;
+	dropped: Signal<Dropped>;
 
 	timestamp = new Signal<Time.Milli | undefined>(undefined);
 	frame = new Signal<VideoFrame | undefined>(undefined);
+
+	// Frames given to the decoder and not out of it yet, and those decoded and waiting for their time.
+	decoding = new Signal<number>(0);
+	held = new Signal<number>(0);
+
+	// Encoded frames waiting for their time to be decoded, oldest first, and what feeds them.
+	#encoded: Encoded[] = [];
+	#feed: (() => void) | undefined;
+	// When each frame fed ahead of its time went to the decoder, by timestamp, and how long ahead of its time a frame
+	// goes, learned from those.
+	#fedAt = new Map<number, number>();
+	#lead: number = MIN_LEAD;
 
 	// Network jitter + decode buffer.
 	buffered = new Signal<Container.BufferedRanges>([]);
@@ -367,6 +427,7 @@ class DecoderTrack {
 		this.catalog = props.catalog;
 		this.stats = props.stats;
 		this.lagged = props.lagged;
+		this.dropped = props.dropped;
 
 		this.#signals.run(this.#run.bind(this));
 	}
@@ -391,6 +452,13 @@ class DecoderTrack {
 		const decoder = new VideoDecoder({
 			output: async (frame: VideoFrame) => {
 				try {
+					this.decoding.update((count) => Math.max(0, count - 1));
+					const fedAt = this.#fedAt.get(frame.timestamp);
+					if (fedAt !== undefined) {
+						this.#fedAt.delete(frame.timestamp);
+						this.#learn(performance.now() - fedAt);
+					}
+
 					// The generation this frame was decoded in. If a rewind bumps it while we wait
 					// below, this frame belongs to the reneged timeline and must be dropped.
 					const generation = this.#discontinuity;
@@ -398,6 +466,7 @@ class DecoderTrack {
 					const timestamp = Time.Milli.fromMicro(frame.timestamp as Time.Micro);
 					if (timestamp < (this.timestamp.peek() ?? 0)) {
 						// Late frame, don't render it.
+						this.#drop("late");
 						return;
 					}
 
@@ -408,11 +477,15 @@ class DecoderTrack {
 					if (this.sync.out.reference.peek() === undefined) return;
 
 					if (this.#lagging(timestamp)) {
+						this.#drop("behind");
 						this.lagged.update((count) => count + 1);
 						this.skipBacklog();
 						return;
 					}
-					if (this.#drifting(timestamp)) {
+					const drift = this.#drifting(timestamp);
+					if (drift) {
+						this.#drop("drift");
+						if (drift === "again") this.lagged.update((count) => count + 1);
 						this.skipBacklog();
 						return;
 					}
@@ -423,13 +496,20 @@ class DecoderTrack {
 					}
 
 					// Returns immediately when the latency is "instant".
-					const ok = await effect.race(this.sync.wait(timestamp).then(() => true));
+					this.held.update((count) => count + 1);
+					let ok: boolean | undefined;
+					try {
+						ok = await effect.race(this.sync.wait(timestamp).then(() => true));
+					} finally {
+						this.held.update((count) => Math.max(0, count - 1));
+					}
 					if (!ok) return;
 					if (generation !== this.#discontinuity) return; // a rewind happened while waiting
 
 					if (timestamp < (this.timestamp.peek() ?? 0)) {
 						// Late frame, don't render it.
 						// NOTE: This can happen when the ref is updated, such as on playback start.
+						this.#drop("late");
 						return;
 					}
 
@@ -455,6 +535,7 @@ class DecoderTrack {
 		effect.cleanup(() => {
 			if (decoder.state !== "closed") decoder.close();
 		});
+		this.#runFeed(effect, decoder);
 
 		// Input processing - depends on container type
 		if (this.config.container.kind === "cmaf") {
@@ -517,7 +598,7 @@ class DecoderTrack {
 					frameCount: (current?.frameCount ?? 0) + (stale ? 0 : 1),
 					bytesReceived: (current?.bytesReceived ?? 0) + frame.payload.byteLength,
 				}));
-				if (stale || this.#skipping(next.group)) continue;
+				if (stale) continue;
 
 				// Mark that we received this frame right now.
 				const timestamp = Time.Milli.fromMicro(frame.timestamp as Time.Micro);
@@ -543,8 +624,7 @@ class DecoderTrack {
 
 				if (decoder.state === "closed") break;
 				latest = next.group;
-				this.#fed(next.group, timestamp);
-				decoder.decode(chunk);
+				this.#enqueue({ chunk, group: next.group, timestamp });
 			}
 			this.#retry.schedule(effect, `video ${this.track}`);
 		});
@@ -606,7 +686,7 @@ class DecoderTrack {
 					frameCount: (current?.frameCount ?? 0) + (stale ? 0 : 1),
 					bytesReceived: (current?.bytesReceived ?? 0) + frame.payload.byteLength,
 				}));
-				if (stale || this.#skipping(next.group)) continue;
+				if (stale) continue;
 
 				// Mark that we received this frame right now.
 				const timestamp = Time.Milli.fromMicro(frame.timestamp);
@@ -623,14 +703,15 @@ class DecoderTrack {
 
 				if (decoder.state === "closed") break;
 				latest = next.group;
-				this.#fed(next.group, timestamp);
-				decoder.decode(
-					new EncodedVideoChunk({
+				this.#enqueue({
+					chunk: new EncodedVideoChunk({
 						type: frame.keyframe ? "key" : "delta",
 						data: frame.payload,
 						timestamp: frame.timestamp,
 					}),
-				);
+					group: next.group,
+					timestamp,
+				});
 			}
 			this.#retry.schedule(effect, `video ${this.track}`);
 		});
@@ -643,8 +724,77 @@ class DecoderTrack {
 	 */
 	skipBacklog(): void {
 		if (this.#group === undefined) return;
-		this.#skipThrough = this.#group;
+		const through = this.#group;
+		this.#skipThrough = through;
+		const kept = this.#encoded.filter((encoded) => encoded.group > through);
+		this.#drop("skipped", this.#encoded.length - kept.length);
+		this.#encoded = kept;
 		this.#flush?.();
+		this.#feed?.();
+	}
+
+	#runFeed(effect: Effect, decoder: VideoDecoder): void {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		// The first frame goes at once: it is the picture shown while the clock comes up to it.
+		let started = false;
+		this.#encoded = [];
+		this.#fedAt.clear();
+		this.decoding.set(0);
+
+		const feed = () => {
+			clearTimeout(timer);
+			timer = undefined;
+			while (this.#encoded.length > 0) {
+				if (decoder.state === "closed") return;
+				const next = this.#encoded[0];
+				const ahead = started ? this.#ahead(next.timestamp) : undefined;
+				if (ahead !== undefined && ahead > this.#lead) {
+					timer = setTimeout(feed, Math.min((ahead - this.#lead) / this.sync.clockRate, FEED_RECHECK));
+					return;
+				}
+				this.#encoded.shift();
+				if (this.#skipping(next.group)) {
+					this.#drop("skipped");
+					continue;
+				}
+				started = true;
+				// Only a frame fed ahead of its time measures the decoder: one fed late waited behind a backlog.
+				if (ahead !== undefined && ahead > 0) this.#fedAt.set(next.chunk.timestamp, performance.now());
+				this.#fed(next.group, next.timestamp);
+				this.decoding.update((count) => count + 1);
+				decoder.decode(next.chunk);
+			}
+		};
+		this.#feed = feed;
+		effect.cleanup(() => {
+			clearTimeout(timer);
+			this.#feed = undefined;
+			this.#encoded = [];
+			this.#fedAt.clear();
+		});
+	}
+
+	#enqueue(encoded: Encoded): void {
+		this.#encoded.push(encoded);
+		this.#feed?.();
+	}
+
+	// How far ahead of the playhead `timestamp` is, or undefined when it can't wait: nothing to measure against yet,
+	// or "instant", which holds nothing.
+	#ahead(timestamp: Time.Milli): number | undefined {
+		if (this.sync.out.instant.peek()) return undefined;
+		const now = this.sync.now();
+		return now === undefined ? undefined : timestamp - now;
+	}
+
+	// A frame took `ms` from feed to output: the lead rises to cover it at once and comes down slowly.
+	#learn(ms: number): void {
+		this.#lead = Math.max(MIN_LEAD, ms + LEAD, this.#lead - LEAD_DECAY);
+	}
+
+	#drop(reason: keyof Dropped, count = 1): void {
+		if (count <= 0) return;
+		this.dropped.update((dropped) => ({ ...dropped, [reason]: dropped[reason] + count }));
 	}
 
 	/**
@@ -671,26 +821,27 @@ class DecoderTrack {
 		return this.#behind === undefined;
 	}
 
-	#drifting(timestamp: Time.Milli): boolean {
+	#drifting(timestamp: Time.Milli): "once" | "again" | undefined {
 		const now = this.sync.now();
-		if (now === undefined || this.#skipThrough !== undefined) return false;
-		if (this.#judgeFrom === undefined || timestamp < this.#judgeFrom) return false;
+		if (now === undefined || this.#skipThrough !== undefined) return undefined;
+		if (this.#judgeFrom === undefined || timestamp < this.#judgeFrom) return undefined;
 		const lag = Time.Milli.sub(now, timestamp);
 		const at = Time.Milli.now();
 		if (lag < DRIFT || at - this.#drifted < DRIFT_EVERY) {
 			this.#drift = undefined;
-			return false;
+			return undefined;
 		}
 		if (!this.#drift) {
 			this.#drift = { at, lag };
-			return false;
+			return undefined;
 		}
-		if (at - this.#drift.at < DRIFT_FOR) return false;
+		if (at - this.#drift.at < DRIFT_FOR) return undefined;
 		const rate = (this.#drift.lag - lag) / (at - this.#drift.at);
 		this.#drift = undefined;
-		if (rate * 2 * DRIFT_FOR >= lag) return false;
+		if (rate * 2 * DRIFT_FOR >= lag) return undefined;
+		const again = at - this.#drifted < DRIFT_REPEAT;
 		this.#drifted = at;
-		return true;
+		return again ? "again" : "once";
 	}
 
 	#fed(group: number, timestamp: Time.Milli): void {
@@ -711,6 +862,9 @@ class DecoderTrack {
 			if (decoder.state !== "configured") return;
 			decoder.reset();
 			decoder.configure(config);
+			this.#drop("skipped", this.decoding.peek());
+			this.decoding.set(0);
+			this.#fedAt.clear();
 		};
 		effect.cleanup(() => {
 			this.#flush = undefined;
@@ -727,6 +881,9 @@ class DecoderTrack {
 	#onDiscontinuity(count: number): boolean {
 		if (count === this.#discontinuity) return false;
 		this.#discontinuity = count;
+		this.#drop("skipped", this.#encoded.length);
+		this.#encoded = [];
+		this.#fedAt.clear();
 		this.timestamp.set(undefined);
 		this.#buffered.set([]);
 		this.sync.reset();
