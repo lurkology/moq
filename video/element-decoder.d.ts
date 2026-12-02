@@ -1,4 +1,6 @@
 import type { Sync } from "../sync";
+/** Whether `frame` is one an ElementDecoder made for its timing, with no picture to draw. */
+export declare function isPlaceholder(frame: VideoFrame): boolean;
 /** The part of a VideoDecoder a rendition's pipeline drives. */
 export type FrameDecoder = Pick<VideoDecoder, "state" | "decodeQueueSize" | "decode" | "configure" | "reset" | "close">;
 export type ElementDecoderProps = {
