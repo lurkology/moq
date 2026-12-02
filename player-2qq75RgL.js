@@ -2774,18 +2774,21 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		let n, r = !1;
 		this.#e = [], this.#w(), this.decoding.set(0);
 		let i = (e = !1) => {
-			for (clearTimeout(n), n = void 0; this.#e.length > 0;) {
+			clearTimeout(n), n = void 0;
+			let a = this.#e[0]?.due, o = a === void 0 ? 0 : Math.max(0, performance.now() - a) * this.sync.clockRate;
+			for (; this.#e.length > 0;) {
 				if (t.state === "closed") return;
-				let a = this.#e[0], o = r ? this.#S(a.timestamp) : void 0;
-				if (!e && o !== void 0 && o > this.#a) {
-					n = setTimeout(() => i(), Math.min((o - this.#a) / this.sync.clockRate, sr));
+				let a = this.#e[0], s = r ? this.#S(a.timestamp) : void 0;
+				if (!e && s !== void 0 && s > this.#a) {
+					let e = (s - this.#a) / this.sync.clockRate;
+					a.due = performance.now() + e, n = setTimeout(() => i(), Math.min(e, sr));
 					return;
 				}
 				if (this.#e.shift(), this.#A(a.group)) {
 					this.#E("skipped");
 					continue;
 				}
-				r = !0, this.#C(a.chunk.timestamp, a.timestamp, e ? void 0 : o, t.decodeQueueSize), this.#k(a.group, a.timestamp), this.decoding.update((e) => e + 1), t.decode(a.chunk);
+				r = !0, this.#C(a.chunk.timestamp, a.timestamp, e ? void 0 : s, t.decodeQueueSize, o), this.#k(a.group, a.timestamp), this.decoding.update((e) => e + 1), t.decode(a.chunk);
 			}
 		};
 		this.#t = i, e.cleanup(() => {
@@ -2800,11 +2803,12 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		let t = this.sync.now();
 		return t === void 0 ? void 0 : e - t;
 	}
-	#C(e, t, n, r) {
-		let i = this.#r, a = i === void 0 ? 0 : Math.max(0, i - t);
-		this.#r = Math.max(i ?? t, t), i !== void 0 && n !== void 0 && n > 0 && r === 0 && this.#n.set(e, {
+	#C(e, t, n, r, i) {
+		let a = this.#r, o = a === void 0 ? 0 : Math.max(0, a - t);
+		this.#r = Math.max(a ?? t, t), a !== void 0 && n !== void 0 && n > 0 && r === 0 && this.#n.set(e, {
 			at: performance.now(),
-			reorder: a
+			reorder: o,
+			late: i
 		});
 	}
 	#w() {
@@ -2814,7 +2818,7 @@ var Yn = r.Milli(500), Xn = r.Milli(3e3), Zn = r.Milli(1e3), Qn = r.Milli(1e3), 
 		let t = performance.now(), n = (t - e.at) * this.sync.clockRate;
 		for (this.#i.push({
 			at: t,
-			lead: Math.min(ar, n + rr + e.reorder)
+			lead: Math.min(ar, n + rr + e.reorder + e.late)
 		}); this.#i[0].at < t - or;) this.#i.shift();
 		let r = ir;
 		for (let e of this.#i) r = Math.max(r, e.lead);
@@ -3439,4 +3443,4 @@ var Dr = class {
 //#endregion
 export { G as _, In as a, Ie as b, Mn as c, jn as d, J as f, pn as g, mn as h, Q as i, Y as l, wn as m, Dr as n, Fn as o, Tn as p, xr as r, Nn as s, Or as t, An as u, w as v, Se as y };
 
-//# sourceMappingURL=player-Cvr199Kw.js.map
+//# sourceMappingURL=player-2qq75RgL.js.map
