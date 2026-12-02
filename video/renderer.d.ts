@@ -24,6 +24,7 @@ export type RendererProps = Inputs<RendererInput> & {
 type RendererOutput = {
     frame: Signal<VideoFrame | undefined>;
     timestamp: Signal<Time.Milli | undefined>;
+    drawn: Signal<number>;
     visible: Signal<boolean>;
 };
 export declare class Renderer {
