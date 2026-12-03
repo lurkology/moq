@@ -483,7 +483,8 @@ export class Decoder {
 				contextTime !== undefined && performanceTime && performanceTime <= performance.now()
 					? performanceTime - contextTime * 1000
 					: undefined;
-			if (!underruns.check(context.currentTime, stats.underrunEvents, lost)) return;
+			const latency = (context.outputLatency || 0) * 1000;
+			if (!underruns.check(context.currentTime, stats.underrunEvents, lost, latency)) return;
 
 			// Deeper than it asked for as well as than it got: an output that ignores the hint isn't asked twice.
 			const depth = Math.max(context.baseLatency, this.#hinted);

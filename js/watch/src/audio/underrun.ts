@@ -22,19 +22,25 @@ export class Underruns {
 	// What the last check was given.
 	#counted: number | undefined;
 	#lost: number | undefined;
+	#latency: number | undefined;
 	// When a check found trouble, in seconds played.
 	#troubled: number[] = [];
 
 	/**
 	 * Check an output `played` seconds into its playback, given the underruns counted so far and how many ms its
 	 * clock has `lost` against the wall clock, if it can say. Reports whether it has now run dry often enough to need
-	 * a deeper buffer, and starts over once it has.
+	 * a deeper buffer, and starts over once it has. That clock is the speaker's, which also falls behind when the
+	 * output's `latency`, in ms, grows: time lost to that is no hole.
 	 */
-	check(played: number, counted: number, lost: number | undefined): boolean {
+	check(played: number, counted: number, lost: number | undefined, latency = 0): boolean {
 		const underran = this.#counted !== undefined && counted > this.#counted;
-		const slipped = this.#lost !== undefined && lost !== undefined && lost - this.#lost > LOST;
+		const since = this.#lost === undefined || lost === undefined ? 0 : lost - this.#lost;
+		const slipped = since > LOST && since - (latency - (this.#latency ?? latency)) > LOST;
 		this.#counted = counted;
-		this.#lost = lost ?? this.#lost;
+		if (lost !== undefined) {
+			this.#lost = lost;
+			this.#latency = latency;
+		}
 		if (played < STARTUP || !(underran || slipped)) return false;
 
 		this.#troubled = this.#troubled.filter((at) => played - at < WINDOW);
