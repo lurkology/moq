@@ -331,8 +331,11 @@ export class AudioRingBuffer {
 			}
 		}
 
-		if (this.#speed !== 1 || this.#phase !== 0) {
-			const next = plan(this.#phase, this.#speed, frames);
+		// A catch-up speed the stretch didn't take, for want of input to stretch, plays at speed: resampled it would
+		// be heard as a rise in pitch.
+		const slewed = Math.abs(this.#speed - 1) > STRETCH_ABOVE ? 1 : this.#speed;
+		if (slewed !== 1 || this.#phase !== 0) {
+			const next = plan(this.#phase, slewed, frames);
 			if (this.length >= next.consumed + 3) {
 				for (let channel = 0; channel < this.channels; channel++) {
 					resample(
@@ -344,7 +347,7 @@ export class AudioRingBuffer {
 						output[channel],
 					);
 				}
-				this.#gain(next.consumed, frames);
+				if (slewed === this.#speed) this.#gain(next.consumed, frames);
 				this.#readIndex += next.consumed;
 				this.#phase = next.phase;
 				return frames;

@@ -437,8 +437,11 @@ export class SharedRingBuffer {
 			}
 		}
 
-		if (speed !== 1 || this.#phase !== 0) {
-			const next = plan(this.#phase, speed, frames);
+		// A catch-up speed the stretch didn't take, for want of input to stretch, plays at speed: resampled it would
+		// be heard as a rise in pitch.
+		const slewed = Math.abs(speed - 1) > STRETCH_ABOVE ? 1 : speed;
+		if (slewed !== 1 || this.#phase !== 0) {
+			const next = plan(this.#phase, slewed, frames);
 			if (available >= next.consumed + 3) {
 				for (let channel = 0; channel < this.channels; channel++) {
 					resample(this.#samples[channel], this.#slot, read, this.#phase, next.step, output[channel]);
@@ -450,7 +453,7 @@ export class SharedRingBuffer {
 					return 0;
 				}
 				this.#phase = next.phase;
-				this.#gain(next.consumed, frames, speed);
+				if (slewed === speed) this.#gain(next.consumed, frames, speed);
 				return frames;
 			}
 			// Too little left to read around: drop the fraction and play what there is as it is.
