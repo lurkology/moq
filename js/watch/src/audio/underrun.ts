@@ -35,7 +35,9 @@ export class Underruns {
 	check(played: number, counted: number, lost: number | undefined, latency = 0): boolean {
 		const underran = this.#counted !== undefined && counted > this.#counted;
 		const since = this.#lost === undefined || lost === undefined ? 0 : lost - this.#lost;
-		const slipped = since > LOST && since - (latency - (this.#latency ?? latency)) > LOST;
+		// The latency's own report scatters by a period or two, so it has to leave most of the loss unexplained.
+		const unexplained = since - (latency - (this.#latency ?? latency));
+		const slipped = since > LOST && unexplained > Math.max(LOST, since / 2);
 		this.#counted = counted;
 		if (lost !== undefined) {
 			this.#lost = lost;
