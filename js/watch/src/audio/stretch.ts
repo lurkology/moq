@@ -21,9 +21,12 @@ const SEARCH = 0.005;
 // The search compares every DECIMATE-th sample, at every DECIMATE/2-th offset.
 const DECIMATE = 4;
 // A skip has to match by MATCH_HIGH while the drift is small, as in NetEq, and by MATCH_LOW once it is as large as it
-// gets. Short of that the frame plays where the last left off, and the drift past its cap is given up.
+// gets. Short of that the frame plays where the last left off, and the drift past its cap is given up. Held at the
+// cap, it asks for less with every frame, down to any match that isn't out of phase after PATIENCE of them: noise
+// matches nowhere and hides a skip anywhere.
 const MATCH_LOW = 0.5;
 const MATCH_HIGH = 0.9;
+const PATIENCE = 50;
 // A frame this far below the running level, or below SILENCE outright (mean square, -60 dBFS), is a pause, through
 // which the speed's offset from unity is taken QUIET_GAIN times over, within QUIET_MIN and QUIET_MAX.
 const QUIET = 0.02;
@@ -63,6 +66,8 @@ export class Stretch {
 	// and whether a stretch is under way.
 	#position = 0;
 	#drift = 0;
+	// Frames in a row the drift has sat at its cap for want of a match.
+	#held = 0;
 	#engaged = false;
 	// The last frame of the stretch is out: the output is the input again.
 	#aligned = false;
@@ -125,6 +130,7 @@ export class Stretch {
 		this.#fifoLength = 0;
 		this.#position = 0;
 		this.#drift = 0;
+		this.#held = 0;
 		this.#chunks = [];
 		this.#chunkHead = 0;
 	}
@@ -242,6 +248,7 @@ export class Stretch {
 		this.#fifoLength = 0;
 		this.#position = 0;
 		this.#drift = 0;
+		this.#held = 0;
 		this.#chunks = [];
 		this.#chunkHead = 0;
 		for (let channel = 0; channel < this.channels; channel++) {
@@ -302,8 +309,13 @@ export class Stretch {
 		// Over the energy of what it continues too, the score is a correlation coefficient.
 		score /= Math.sqrt(this.#naturalEnergy + 1e-9);
 		const range = this.#most - this.#search - this.#least;
-		const need = MATCH_HIGH - (MATCH_HIGH - MATCH_LOW) * Math.min(1, (want - this.#least) / range);
-		if (!quiet && score < need) return 0;
+		const patience = 1 - Math.min(1, this.#held / PATIENCE);
+		const need = (MATCH_HIGH - (MATCH_HIGH - MATCH_LOW) * Math.min(1, (want - this.#least) / range)) * patience;
+		if (!quiet && score < need) {
+			if (want >= this.#least + range) this.#held++;
+			return 0;
+		}
+		this.#held = 0;
 		return direction > 0 ? this.#least + best * step : -(this.#least + (count - 1 - best) * step);
 	}
 
