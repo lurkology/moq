@@ -126,9 +126,11 @@ const ALIGN_TOLERANCE = 30_000 as Time.Micro;
 const ALIGN_EVERY = 250;
 
 // The device's latency is read again this often, since it changes with the output, and taken up only when it
-// moved this far: every change of the delay is heard.
+// moved this far: every change of the delay is heard. A Bluetooth output's report wanders by tens of ms around a
+// latency that stays put, so it is the median of the last few readings that has to move.
 const OUTPUT_POLL = 1000;
 const OUTPUT_STEP = Time.Milli(10);
+const OUTPUT_READINGS = 5;
 
 export type DecoderInput = {
 	// Whether to download the audio track. Defaults to true.
@@ -427,9 +429,12 @@ export class Decoder {
 		if (!context || typeof effect.get(this.sync.in.delay) === "number" || effect.get(this.sync.out.instant)) return;
 		if (effect.get(this.sync.out.buffered)) return;
 
+		const readings: number[] = [];
 		const read = () => {
 			// Safari has no outputLatency; baseLatency is the worklet's own share either way.
-			const latency = Time.Milli(((context.outputLatency || 0) + (context.baseLatency || 0)) * 1000);
+			readings.push(((context.outputLatency || 0) + (context.baseLatency || 0)) * 1000);
+			if (readings.length > OUTPUT_READINGS) readings.shift();
+			const latency = Time.Milli([...readings].sort((a, b) => a - b)[readings.length >> 1]);
 			const current = this.#output.peek();
 			if (current === undefined || Math.abs(latency - current) >= OUTPUT_STEP) this.#output.set(latency);
 		};
