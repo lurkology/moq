@@ -554,8 +554,13 @@ export class Decoder {
 			// Audio that fell behind is a stall the clock waits out, rather than one the ring skips, which is heard. Only
 			// once it plays again: through the gap the ring can't skip past what it holds, and an output that stopped
 			// rendering, which the wedge check rebuilds, would otherwise hold the picture back with it.
+			// Audio that got ahead plays slow until the clock meets it, where that is allowed, rather than hold in silence.
 			if (moving && at - head.timestamp > tolerance) {
 				this.sync.owe(Time.Milli.fromMicro((at - head.timestamp) as Time.Micro));
+				at = target();
+				if (at === undefined) return;
+			} else if (moving && head.timestamp - at > tolerance) {
+				this.sync.lead(Time.Milli.fromMicro((head.timestamp - at) as Time.Micro));
 				at = target();
 				if (at === undefined) return;
 			}

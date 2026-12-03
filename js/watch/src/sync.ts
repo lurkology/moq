@@ -74,6 +74,10 @@ const JUMP_AHEAD = 1000;
 const RATE_EVERY = 250;
 // How far the output's position may sit from the goal and still be the clock (see `now`), and how long a frame sleeps
 // before it looks at the clock again.
+// An output this little off the clock is brought back by playing fast or slow even where a larger stray isn't owed,
+// while a track starts over or after a skip: the skip or the silence that would correct it at once is heard, and so
+// small a stray isn't.
+const NUDGE = 120;
 const MASTER_RANGE = 1000;
 const MASTER_RECHECK = 100;
 // Running fast takes from what audio has buffered past its playhead; under this much it plays at speed instead, and
@@ -365,14 +369,36 @@ export class Sync {
 	 * output skip ahead to meet it. Audio that arrives later than its ring needs it, though not late enough to count
 	 * on arrival, or that the decoder hands over late, leaves the ring's playhead behind.
 	 */
-	owe(behind: number): void {
+	owe(behind: number): boolean {
 		const now = Time.Milli.now();
-		if (!this.#accrues(behind, now, 0)) return;
+		const owed = this.#accrues(behind, now, 0);
+		if (!owed && !this.#nudges(behind)) return false;
 		// The delay fell short as surely as if the audio had arrived that late, and a shortfall that recurs is
 		// learned the same way. Not while catching up, when it is the stretch lagging what it was asked.
-		if (!this.#catching(now)) this.#adaptive?.short(behind, now);
+		if (owed && !this.#catching(now)) this.#adaptive?.short(behind, now);
 		this.#setDebt(this.#debtNow(now) + behind, now);
 		if (this.#debt > JUMP) this.#jump(now);
+		return true;
+	}
+
+	/**
+	 * Bring the clock forward by the `ahead` ms an output has got ahead of it, which the output then makes up by
+	 * playing slow, rather than have it hold in silence until the clock arrives. Returns whether it did: not past
+	 * the most a delay that rose is grown into (see `#grow`), nor, but for a small stray, where a rise isn't grown into.
+	 */
+	lead(ahead: number): boolean {
+		const now = Time.Milli.now();
+		const debt = this.#debtNow(now);
+		if (debt - ahead < -MAX_CREDIT) return false;
+		const grown = this.#accrues(ahead, now, 0) && now - this.#anchoredAt >= SETTLE;
+		if (!grown && !this.#nudges(ahead)) return false;
+		this.#setDebt(debt - ahead, now);
+		return true;
+	}
+
+	#nudges(stray: number): boolean {
+		if (stray > NUDGE || this.in.delay.peek() === "instant" || this.#out.buffered.peek()) return false;
+		return typeof document === "undefined" || !document.hidden;
 	}
 
 	/** Include a decoder's rendition delay in the "auto" playback clock until disposed. */
