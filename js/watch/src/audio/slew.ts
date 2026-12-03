@@ -56,6 +56,63 @@ export function edges(output: Float32Array[], count: number, rate: number, silen
 	return count < frames;
 }
 
+/**
+ * Takes the clicks out of what a live reader plays around the moves that aren't its own. A playhead that something
+ * else moves, or stops, mid-sound leaves a step in the output: the samples that would have played next are kept and
+ * faded out under whatever plays instead. And sound that starts mid-waveform after a gap the writer filled with
+ * zeros is faded in, which `edges` only does after the reader's own silence.
+ */
+export class Declick {
+	readonly #ramp: number;
+	readonly #tail: Float32Array[];
+	#kept = 0;
+	// How much of a fade in is still to come, and the sample of the next quantum it goes on from.
+	#rising = 0;
+	#from = 0;
+
+	constructor(channels: number, rate: number) {
+		this.#ramp = Math.max(1, Math.round(EDGE * rate));
+		this.#tail = Array.from({ length: channels }, () => new Float32Array(this.#ramp));
+	}
+
+	/** Keep what `fill` copies of the samples that would have played next, of the `n` asked; it returns how many. */
+	keep(fill: (into: Float32Array[], n: number) => number): void {
+		this.#kept = fill(this.#tail, this.#ramp);
+	}
+
+	/** Lay what was kept, fading out, under the start of a quantum that holds `count` samples, which fade in over it. */
+	tail(output: Float32Array[], count: number): void {
+		const n = Math.min(this.#kept, output[0].length);
+		this.#kept = 0;
+		for (let channel = 0; channel < output.length && n > 0; channel++) {
+			const out = output[channel];
+			const tail = this.#tail[channel];
+			for (let i = 0; i < n; i++) {
+				const gain = (i + 1) / (n + 1);
+				out[i] = (i < count ? out[i] * gain : 0) + tail[i] * (1 - gain);
+			}
+		}
+	}
+
+	/** Sound starts at sample `from` of the quantum being filled, after a gap. */
+	rise(from: number): void {
+		this.#rising = this.#ramp;
+		this.#from = from;
+	}
+
+	/** Fade in the sound that `rise` said starts in this quantum, or started in the last and is still rising. */
+	onset(output: Float32Array[]): void {
+		const frames = output[0].length;
+		const to = Math.min(frames, this.#from + this.#rising);
+		for (let i = this.#from; i < to; i++) {
+			const gain = (this.#ramp - this.#rising + 1) / (this.#ramp + 1);
+			for (const channel of output) channel[i] *= gain;
+			this.#rising--;
+		}
+		this.#from = 0;
+	}
+}
+
 /** The speed in parts per million, as the shared ring keeps it. */
 export function speedPpm(speed: number): number {
 	return Math.round((speed - 1) * 1_000_000);

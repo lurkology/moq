@@ -1,6 +1,6 @@
 import { Time } from "@moq/net";
 import { headroomSamples } from "./latency";
-import { edges, plan, resample, Slew, speedPpm } from "./slew";
+import { Declick, edges, plan, resample, Slew, speedPpm } from "./slew";
 import { STRETCH_ABOVE, Stretch } from "./stretch";
 
 // Control array slot indices. The playhead is not here: see `state`.
@@ -17,7 +17,13 @@ const SPEED = 5;
 const RATE = 6;
 // Samples the reader has played off the clock's debt, wrapping: how much further than real time it has read.
 const GAINED = 7;
-const CONTROL_SLOTS = 8;
+// Where sound last started again after a gap the writer filled with zeros, which the reader fades in, and how many
+// times one has.
+const ONSET = 8;
+const ONSETS = 9;
+// The shortest gap after which sound counts as starting again, as a fraction of a second.
+const ONSET_GAP = 200;
+const CONTROL_SLOTS = 10;
 
 /**
  * The playhead and its mutation epoch, packed into one 64-bit word: epoch in the high
@@ -158,6 +164,11 @@ export class SharedRingBuffer {
 	// Worklet only: whether the last quantum ended in silence, so the next one fades in.
 	#silent = true;
 	#held = false;
+	// Worklet only: where the last quantum that played left the playhead, and the fades around what moves it since.
+	#expected: number | undefined;
+	#declick: Declick;
+	// Worklet only: the ONSETS already faded in or passed.
+	#onsets: number;
 	// Worklet only: how far past READ, in a fraction of a sample, a slewed read left the playhead.
 	#phase = 0;
 	// Worklet only: the fraction of a sample gained that GAINED doesn't hold yet.
@@ -179,6 +190,7 @@ export class SharedRingBuffer {
 		this.buffered = init.buffered;
 		this.init = init;
 		this.#slew = new Slew(init.rate);
+		this.#declick = new Declick(init.channels, init.rate);
 
 		this.#control = new Int32Array(init.control);
 		this.#state = new BigInt64Array(init.state);
@@ -188,6 +200,8 @@ export class SharedRingBuffer {
 				new Float32Array(init.samples, i * this.capacity * Float32Array.BYTES_PER_ELEMENT, this.capacity),
 			);
 		}
+
+		this.#onsets = Atomics.load(this.#control, ONSETS);
 
 		if (previous !== undefined) this.#handoff(previous);
 	}
@@ -314,6 +328,11 @@ export class SharedRingBuffer {
 					dst[slot((write + i) | 0, this.capacity)] = 0;
 				}
 			}
+			// Not for the few samples a stamp is off by, which would be a dip in sound that never stopped.
+			if (gap * ONSET_GAP >= this.rate) {
+				Atomics.store(this.#control, ONSET, start);
+				Atomics.add(this.#control, ONSETS, 1);
+			}
 		}
 
 		// Write sample data
@@ -361,10 +380,40 @@ export class SharedRingBuffer {
 
 	read(output: Float32Array[]): number {
 		this.#held = false;
+		const silent = this.#silent;
 		const count = this.#fill(output);
+		this.#declick.tail(output, count);
 		// A hold plays silence too, which the next quantum fades in from.
-		this.#silent = this.#held || edges(output, count, this.rate, this.#silent);
+		this.#silent = this.#held || edges(output, count, this.rate, silent);
+		this.#declick.onset(output);
 		return count;
+	}
+
+	// Worklet only. Whether the `consumed` samples a quantum read from `read` on reach sound that starts after a gap.
+	#rise(read: number, consumed: number, frames: number): void {
+		const onsets = Atomics.load(this.#control, ONSETS);
+		if (onsets === this.#onsets) return;
+		const at = (Atomics.load(this.#control, ONSET) - read) | 0;
+		if (at >= consumed) return;
+		this.#onsets = onsets;
+		if (at >= 0) this.#declick.rise(Math.min(at, frames - 1));
+	}
+
+	// Worklet only. The quantum being filled doesn't go on from where the last one left off: keep what would have
+	// played there, to fade out under it.
+	#cut(): void {
+		const from = this.#expected;
+		if (from === undefined || this.#silent) return;
+		const stretch = this.#stretch;
+		this.#declick.keep((into, n) => {
+			if (stretch?.engaged && this.#stretched === from) return stretch.peek(into, n);
+			const left = (Atomics.load(this.#control, WRITE) - from) | 0;
+			if (left < n || left > this.capacity) return 0;
+			for (let channel = 0; channel < this.channels; channel++) {
+				for (let i = 0; i < n; i++) into[channel][i] = this.#samples[channel][this.#slot((from + i) | 0)];
+			}
+			return n;
+		});
 	}
 
 	#fill(output: Float32Array[]): number {
@@ -378,12 +427,14 @@ export class SharedRingBuffer {
 			// A retreat is in flight, so WRITE still describes samples `truncate` is dropping and a
 			// later exchange could not tell them apart. Render the quantum as silence instead.
 			this.#phase = 0;
+			this.#cut();
 			return 0;
 		}
 
 		const hold = Atomics.load(this.#control, HOLD);
 		if (hold > 0) {
 			this.#phase = 0;
+			this.#cut();
 			// Clamped rather than subtracted: `align` may have set a new hold since the load.
 			Atomics.compareExchange(this.#control, HOLD, hold, Math.max(0, hold - output[0].length));
 			for (const channel of output) channel.fill(0);
@@ -411,6 +462,7 @@ export class SharedRingBuffer {
 		const frames = output[0].length;
 		const speed = 1 + Atomics.load(this.#control, SPEED) / 1_000_000;
 
+		if (this.#expected !== undefined && read !== this.#expected) this.#cut();
 		this.#stretch ??= new Stretch(this.channels, this.rate);
 		const stretch = this.#stretch;
 		if (this.#stretched !== read) stretch.reset();
@@ -432,6 +484,8 @@ export class SharedRingBuffer {
 					return 0;
 				}
 				this.#stretched = (read + done.consumed) | 0;
+				this.#expected = this.#stretched;
+				this.#rise(read, done.consumed, frames);
 				this.#gain(done.consumed, done.filled, speed);
 				return done.filled;
 			}
@@ -453,6 +507,8 @@ export class SharedRingBuffer {
 					return 0;
 				}
 				this.#phase = next.phase;
+				this.#expected = (read + next.consumed) | 0;
+				this.#rise(read, next.consumed, frames);
 				if (slewed === speed) this.#gain(next.consumed, frames, speed);
 				return frames;
 			}
@@ -489,6 +545,8 @@ export class SharedRingBuffer {
 			return 0;
 		}
 
+		this.#expected = (read + count) | 0;
+		this.#rise(read, count, frames);
 		return count;
 	}
 
@@ -639,6 +697,8 @@ export class SharedRingBuffer {
 		Atomics.store(dst.#control, SPEED, Atomics.load(this.#control, SPEED));
 		Atomics.store(dst.#control, RATE, Atomics.load(this.#control, RATE));
 		Atomics.store(dst.#control, GAINED, Atomics.load(this.#control, GAINED));
+		Atomics.store(dst.#control, ONSET, Atomics.load(this.#control, ONSET));
+		Atomics.store(dst.#control, ONSETS, Atomics.load(this.#control, ONSETS));
 
 		// Carry the unwrapped playhead over, rebased onto dst's READ. Fold the same `read`
 		// snapshot the copy used so both sides agree on one observation; `copyStart` is at or

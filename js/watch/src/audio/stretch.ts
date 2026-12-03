@@ -90,6 +90,20 @@ export class Stretch {
 		return this.#chunks.length ? this.#chunks[0] + this.#chunkHead : this.#position;
 	}
 
+	/**
+	 * Copy up to `n` of the samples it would play next into `into` without playing them, and return how many: what
+	 * a fade out goes on with when the ring cuts the stretch short.
+	 */
+	peek(into: Float32Array[], n: number): number {
+		const fromFifo = Math.min(n, this.#fifoLength);
+		const fromTail = Math.min(n - fromFifo, this.#hop);
+		for (let channel = 0; channel < this.channels; channel++) {
+			into[channel].set(this.#fifo[channel].subarray(0, fromFifo));
+			into[channel].set(this.#tail[channel].subarray(0, fromTail), fromFifo);
+		}
+		return fromFifo + fromTail;
+	}
+
 	/** Drop the stretch, as when something else moved the playhead. */
 	reset(): void {
 		this.#engaged = false;
@@ -194,6 +208,7 @@ export class Stretch {
 			const tail = this.#tail[channel];
 			for (let i = 0; i < hop; i++)
 				fifo[this.#fifoLength + i] = tail[i] + (next ? read(channel, at + i) * this.#window[i] : 0);
+			tail.fill(0);
 		}
 		this.#fifoLength += hop;
 		this.#chunks.push(at);

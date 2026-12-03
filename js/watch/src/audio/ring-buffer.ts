@@ -1,6 +1,6 @@
 import { Time } from "@moq/net";
 import { headroomSamples } from "./latency";
-import { edges, plan, resample, Slew } from "./slew";
+import { Declick, edges, plan, resample, Slew } from "./slew";
 import { STRETCH_ABOVE, Stretch } from "./stretch";
 
 export class AudioRingBuffer {
@@ -35,6 +35,11 @@ export class AudioRingBuffer {
 	// Whether the last quantum ended in silence, so the next one fades in.
 	#silent = true;
 	#held = false;
+	// Where the last quantum that played left the read index, and the fades around what moves it since.
+	#expected: number | undefined;
+	#declick: Declick;
+	// Where sound starts again after a gap that was filled with zeros, until the reader has faded it in.
+	#onset: number | undefined;
 	readonly #slot = (position: number) => {
 		const length = this.#buffer[0].length;
 		return ((position % length) + length) % length;
@@ -55,6 +60,7 @@ export class AudioRingBuffer {
 
 		this.rate = props.rate;
 		this.#slew = new Slew(props.rate);
+		this.#declick = new Declick(props.channels, props.rate);
 		this.channels = props.channels;
 		this.#buffered = props.buffered ?? false;
 
@@ -200,6 +206,8 @@ export class AudioRingBuffer {
 					dst[writePos] = 0;
 				}
 			}
+			// Not for the few samples a stamp is off by, which would be a dip in sound that never stopped.
+			if (gapSize * 200 >= this.rate) this.#onset = start;
 		}
 
 		// Write the actual samples
@@ -277,6 +285,7 @@ export class AudioRingBuffer {
 		this.#writeIndex = 0;
 		this.#stalled = true;
 		this.#anchored = false;
+		this.#expected = undefined;
 	}
 
 	/** Samples played off the clock's debt so far, past what the slew read. */
@@ -290,14 +299,46 @@ export class AudioRingBuffer {
 
 	read(output: Float32Array[]): number {
 		this.#held = false;
+		const silent = this.#silent;
 		const count = this.#fill(output);
+		this.#declick.tail(output, count);
 		// A hold plays silence too, which the next quantum fades in from.
-		this.#silent = this.#held || edges(output, count, this.rate, this.#silent);
+		this.#silent = this.#held || edges(output, count, this.rate, silent);
+		this.#declick.onset(output);
 		return count;
+	}
+
+	// Whether the `consumed` samples a quantum read from `read` on reach sound that starts after a gap.
+	#rise(read: number, consumed: number, frames: number): void {
+		if (this.#onset === undefined) return;
+		const at = this.#onset - read;
+		if (at >= consumed) return;
+		this.#onset = undefined;
+		if (at >= 0) this.#declick.rise(Math.min(at, frames - 1));
+	}
+
+	// The quantum being filled doesn't go on from where the last one left off: keep what would have played there,
+	// to fade out under it.
+	#cut(): void {
+		const from = this.#expected;
+		if (from === undefined || this.#silent) return;
+		const stretch = this.#stretch;
+		this.#declick.keep((into, n) => {
+			if (stretch?.engaged && this.#stretched === from) return stretch.peek(into, n);
+			const left = this.#writeIndex - from;
+			if (left < n || left > this.capacity) return 0;
+			for (let channel = 0; channel < this.channels; channel++) {
+				for (let i = 0; i < n; i++) into[channel][i] = this.#buffer[channel][this.#slot(from + i)];
+			}
+			return n;
+		});
 	}
 
 	#fill(output: Float32Array[]): number {
 		if (output.length !== this.channels) throw new Error("wrong number of channels");
+		if (this.#stalled || this.#hold > 0 || (this.#expected !== undefined && this.#readIndex !== this.#expected)) {
+			this.#cut();
+		}
 		if (this.#stalled || this.#hold > 0) this.#phase = 0;
 		if (this.#stalled) return 0;
 
@@ -325,8 +366,10 @@ export class AudioRingBuffer {
 			if (done !== undefined) {
 				this.#phase = 0;
 				this.#gain(done.consumed, done.filled);
+				this.#rise(this.#readIndex, done.consumed, frames);
 				this.#readIndex += done.consumed;
 				this.#stretched = this.#readIndex;
+				this.#expected = this.#readIndex;
 				return done.filled;
 			}
 		}
@@ -348,7 +391,9 @@ export class AudioRingBuffer {
 					);
 				}
 				if (slewed === this.#speed) this.#gain(next.consumed, frames);
+				this.#rise(this.#readIndex, next.consumed, frames);
 				this.#readIndex += next.consumed;
+				this.#expected = this.#readIndex;
 				this.#phase = next.phase;
 				return frames;
 			}
@@ -371,7 +416,9 @@ export class AudioRingBuffer {
 			}
 		}
 
+		this.#rise(this.#readIndex, samples, frames);
 		this.#readIndex += samples;
+		this.#expected = this.#readIndex;
 		return samples;
 	}
 }
