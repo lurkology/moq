@@ -1,23 +1,27 @@
 // Plays a live ring faster or slower without moving its pitch, for the catch-up after a stall (see `Sync`), which
-// runs far past what `Slew` can resample unheard. WSOLA: the output is Hann frames half a frame apart, each taken
-// from near where the speed puts it in the input, at the offset whose start best continues the frame before.
-// Periodic Hann frames at half overlap sum to one, so a frame taken at offset zero reproduces the input exactly,
-// which is how a stretch starts and ends without a seam.
+// runs far past what `Slew` can resample unheard. WSOLA: the output is Hann frames half a frame apart. Periodic Hann
+// frames at half overlap sum to one, so a frame taken where the last one left off reproduces the input exactly,
+// which is how a stretch starts and ends without a seam, and what it plays most of the time.
 //
-// Like NetEq's accelerate, it doesn't take the same amount from every frame: a frame that continues the last one
-// closely (a held note, a vowel) hides a skip, a pause hides a large one, and a transient or dense mix hides none, so
-// how far each frame moves on follows how well it matched and how loud it is. A speed is a target the stretch only
-// meets on average, and the ring reports what it actually took (see `Sync.pay`).
+// Like NetEq's accelerate, it only leaves the input where that is hidden. The speed runs up a drift, the input it
+// has yet to skip (or repeat, playing slow), and a frame is taken that far on only at an offset whose start
+// continues the last frame closely: a pitch period on in a held note or a vowel, anywhere in a pause. A transient
+// or a dense mix has no such offset, and plays as it is until one comes or the drift, growing, settles for less. A
+// speed is a target the stretch only meets on average, and the ring reports what it actually took (see `Sync.pay`).
 
 /** Speeds this far from unity are stretched; closer ones are left to `Slew`. */
 export const STRETCH_ABOVE = 0.01;
 
 const FRAME = 0.02;
+// A skip is at least SKIP_MIN, below which nothing but the frame itself matches, and at most SKIP_MAX, and may
+// overshoot the drift by SEARCH: NetEq's range of pitch lags, 2.5 to 15 ms, and a little past it.
+const SKIP_MIN = 0.0025;
+const SKIP_MAX = 0.02;
 const SEARCH = 0.005;
 // The search compares every DECIMATE-th sample, at every DECIMATE/2-th offset.
 const DECIMATE = 4;
-// Below MATCH_LOW a frame plays at speed; from MATCH_HIGH on it moves at the whole speed asked. NetEq stretches only
-// past 0.9.
+// A skip has to match by MATCH_HIGH while the drift is small, as in NetEq, and by MATCH_LOW once it is as large as it
+// gets. Short of that the frame plays where the last left off, and the drift past its cap is given up.
 const MATCH_LOW = 0.5;
 const MATCH_HIGH = 0.9;
 // A frame this far below the running level, or below SILENCE outright (mean square, -60 dBFS), is a pause, through
@@ -40,7 +44,11 @@ export class Stretch {
 	readonly #size: number;
 	readonly #hop: number;
 	readonly #search: number;
+	readonly #least: number;
+	readonly #most: number;
 	readonly #window: Float32Array;
+	// The input the search ranges over, downmixed, every DECIMATE/2-th sample.
+	readonly #region: Float32Array;
 
 	// Output made and not yet played, and the falling half of the last frame, which the next one is laid over.
 	readonly #fifo: Float32Array[];
@@ -51,10 +59,12 @@ export class Stretch {
 	#naturalEnergy = 0;
 	// The running mean square of what's been played, to tell a pause by.
 	#level: number | undefined;
-	// Where the next frame goes, in input samples past the playhead, and whether a stretch is under way.
+	// Where the last frame left off, in input samples past the playhead, how much further the speed has it by now,
+	// and whether a stretch is under way.
 	#position = 0;
+	#drift = 0;
 	#engaged = false;
-	// The last frame was taken at offset zero a whole hop on: the output is the input again.
+	// The last frame of the stretch is out: the output is the input again.
 	#aligned = false;
 	// The input ran out under the stretch, whose last frame faded out instead: nothing follows it.
 	#dry = false;
@@ -68,11 +78,14 @@ export class Stretch {
 		this.#size = 2 * Math.round((FRAME * rate) / 2);
 		this.#hop = this.#size / 2;
 		this.#search = Math.round(SEARCH * rate);
+		this.#least = Math.round(SKIP_MIN * rate);
+		this.#most = Math.round(SKIP_MAX * rate);
 		this.#window = new Float32Array(this.#size);
 		for (let i = 0; i < this.#size; i++) this.#window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / this.#size);
 		this.#fifo = Array.from({ length: channels }, () => new Float32Array(this.#size * 2));
 		this.#tail = Array.from({ length: channels }, () => new Float32Array(this.#hop));
 		this.#natural = new Float32Array(Math.ceil(this.#hop / DECIMATE));
+		this.#region = new Float32Array(Math.ceil(this.#most / (DECIMATE / 2)) + 2 * this.#natural.length + 2);
 	}
 
 	/** Whether a stretch is under way: its output has to play out before the ring is read directly again. */
@@ -82,7 +95,7 @@ export class Stretch {
 
 	/** The input a call may read past the playhead, beyond what it consumes. */
 	get lookahead(): number {
-		return this.#size + this.#search;
+		return this.#size + this.#most;
 	}
 
 	/** Where in the input, in samples past the playhead, the next sample out of the stretch comes from. */
@@ -111,6 +124,7 @@ export class Stretch {
 		this.#dry = false;
 		this.#fifoLength = 0;
 		this.#position = 0;
+		this.#drift = 0;
 		this.#chunks = [];
 		this.#chunkHead = 0;
 	}
@@ -136,15 +150,20 @@ export class Stretch {
 		}
 
 		while (this.#fifoLength < frames && !this.#aligned) {
-			const start = Math.round(this.#position);
+			const start = this.#position;
 			if (!winding && start + this.lookahead <= available) {
-				const match = this.#seek(read, start);
 				const loudness = this.#naturalEnergy / (this.#natural.length * this.channels * this.channels);
-				this.#emit(read, start + match.offset);
-				this.#position += this.#hop * this.#pace(speed, match.score, loudness);
+				const quiet = this.#quiet(loudness);
+				const most = this.#most - this.#search;
+				this.#drift += this.#hop * (this.#pace(speed, quiet) - 1);
+				this.#drift = Math.min(most, Math.max(-most, this.#drift));
+				const skip = this.#skip(read, start, Math.sign(speed - 1), quiet, loudness < SILENCE);
+				this.#drift -= skip;
+				this.#emit(read, start + skip);
+				this.#position = start + skip + this.#hop;
 				continue;
 			}
-			// Winding down, asked to or for want of input: a frame at offset zero on a whole sample, after which the
+			// Winding down, asked to or for want of input: one more frame where the last left off, after which the
 			// output is the input again, from the next frame's start on.
 			if (start + this.#size <= available) {
 				this.#emit(read, start);
@@ -167,7 +186,7 @@ export class Stretch {
 		this.#fifoLength -= fromFifo;
 		this.#played(fromFifo);
 
-		let consumed = Math.floor(this.#position);
+		let consumed = this.#position;
 		if (fromFifo < frames) {
 			// Unwound mid-quantum: the rest is copied straight from where the next frame would have started, as far as
 			// the input goes.
@@ -222,6 +241,7 @@ export class Stretch {
 		this.#dry = false;
 		this.#fifoLength = 0;
 		this.#position = 0;
+		this.#drift = 0;
 		this.#chunks = [];
 		this.#chunkHead = 0;
 		for (let channel = 0; channel < this.channels; channel++) {
@@ -231,39 +251,60 @@ export class Stretch {
 		this.#follow(read, 0);
 	}
 
-	// How far, as a share of a hop at unity, the frame after one that matched by `score` moves the input on, for a
-	// stretch toward `speed` through audio of mean square `loudness`.
-	#pace(speed: number, score: number, loudness: number): number {
+	// Whether what plays next, of mean square `loudness`, is a pause.
+	#quiet(loudness: number): boolean {
 		const level = this.#level ?? loudness;
 		const quiet = loudness < SILENCE || loudness < QUIET * level;
 		this.#level = level + (quiet ? LEVEL_SMOOTHING_QUIET : LEVEL_SMOOTHING) * (loudness - level);
-		if (quiet) return Math.min(QUIET_MAX, Math.max(QUIET_MIN, 1 + (speed - 1) * QUIET_GAIN));
-		const weight = Math.min(1, Math.max(0, (score - MATCH_LOW) / (MATCH_HIGH - MATCH_LOW)));
-		return 1 + (speed - 1) * weight;
+		return quiet;
 	}
 
-	// The offset from `start` whose frame best continues the last, by normalized cross-correlation, and that
-	// correlation.
-	#seek(read: Source, start: number): { offset: number; score: number } {
+	// How far, as a share of a hop at unity, a frame moves the drift on for a stretch toward `speed`.
+	#pace(speed: number, quiet: boolean): number {
+		return quiet ? Math.min(QUIET_MAX, Math.max(QUIET_MIN, 1 + (speed - 1) * QUIET_GAIN)) : speed;
+	}
+
+	// How far from `start`, where the last frame left off, the next is taken: toward the drift, the way the speed
+	// goes (`direction`), at the offset that best continues the last frame by normalized cross-correlation, or zero
+	// where none does well enough for how far the drift has grown. A pause takes any, and silence the drift itself.
+	#skip(read: Source, start: number, direction: number, quiet: boolean, silent: boolean): number {
+		const want = Math.round(this.#drift) * direction;
+		if (direction === 0 || want < this.#least) return 0;
+		// Slow, a frame is repeated at most whole, or the input would be read backward.
+		const most = Math.min(want + this.#search, direction > 0 ? this.#most : this.#hop);
+		if (silent) return direction * Math.min(want, most);
+
+		const step = DECIMATE / 2;
+		const count = Math.floor((most - this.#least) / step) + 1;
+		const length = this.#natural.length;
+		// Slow, the offsets run backward from the furthest: the region starts there.
+		const from = direction > 0 ? start + this.#least : start - (this.#least + (count - 1) * step);
+		const region = this.#region;
+		const samples = count + 2 * (length - 1);
+		for (let i = 0; i < samples; i++) region[i] = this.#mono(read, from + i * step);
+
 		let best = 0;
 		let score = Number.NEGATIVE_INFINITY;
-		const step = DECIMATE / 2;
-		for (let offset = -this.#search; offset <= this.#search; offset += step) {
+		for (let k = 0; k < count; k++) {
 			let dot = 0;
 			let energy = 1e-9;
-			for (let j = 0; j < this.#natural.length; j++) {
-				const v = this.#mono(read, start + offset + j * DECIMATE);
+			for (let j = 0; j < length; j++) {
+				const v = region[k + 2 * j];
 				dot += v * this.#natural[j];
 				energy += v * v;
 			}
 			const candidate = dot / Math.sqrt(energy);
 			if (candidate > score) {
 				score = candidate;
-				best = offset;
+				best = k;
 			}
 		}
 		// Over the energy of what it continues too, the score is a correlation coefficient.
-		return { offset: best, score: score / Math.sqrt(this.#naturalEnergy + 1e-9) };
+		score /= Math.sqrt(this.#naturalEnergy + 1e-9);
+		const range = this.#most - this.#search - this.#least;
+		const need = MATCH_HIGH - (MATCH_HIGH - MATCH_LOW) * Math.min(1, (want - this.#least) / range);
+		if (!quiet && score < need) return 0;
+		return direction > 0 ? this.#least + best * step : -(this.#least + (count - 1 - best) * step);
 	}
 
 	// Lay the frame at `at` over the last one's tail: the overlap is the next hop of output.
