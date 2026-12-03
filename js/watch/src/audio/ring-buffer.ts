@@ -1,6 +1,6 @@
 import { Time } from "@moq/net";
 import { headroomSamples } from "./latency";
-import { Declick, edges, plan, resample, Slew } from "./slew";
+import { Declick, edges, FADE_CLEAR, fadeSamples, plan, resample, Slew } from "./slew";
 import { STRETCH_ABOVE, Stretch } from "./stretch";
 
 export class AudioRingBuffer {
@@ -38,8 +38,8 @@ export class AudioRingBuffer {
 	// Where the last quantum that played left the read index, and the fades around what moves it since.
 	#expected: number | undefined;
 	#declick: Declick;
-	// Where sound starts again after a gap that was filled with zeros, until the reader has faded it in.
-	#onset: number | undefined;
+	// The last quantum already faded out, with nothing after it.
+	#closed = false;
 	readonly #slot = (position: number) => {
 		const length = this.#buffer[0].length;
 		return ((position % length) + length) % length;
@@ -193,21 +193,27 @@ export class AudioRingBuffer {
 		}
 
 		// Fill gaps with zeros if there's a discontinuity
+		// A gap's edges are faded here, where the samples around it are at hand: a stretch reads far past the
+		// playhead and plays what it finds. What came before only where the reader is too far off to have read it.
+		const ramp = fadeSamples(this.rate);
+		const fade = start - this.#writeIndex >= ramp && offset === 0 ? Math.min(ramp, samples) : 0;
 		if (start > this.#writeIndex) {
 			const gapSize = Math.min(start - this.#writeIndex, this.#buffer[0].length);
 			if (gapSize === 1) {
 				console.warn("floating point inaccuracy detected");
 			}
 
+			const before = fade > 0 && this.#writeIndex - ramp - this.#readIndex > this.rate * FADE_CLEAR ? ramp : 0;
 			for (let channel = 0; channel < this.channels; channel++) {
 				const dst = this.#buffer[channel];
+				for (let i = 0; i < before; i++) {
+					dst[this.#slot(this.#writeIndex - 1 - i)] *= (i + 1) / (ramp + 1);
+				}
 				for (let i = 0; i < gapSize; i++) {
 					const writePos = (this.#writeIndex + i) % dst.length;
 					dst[writePos] = 0;
 				}
 			}
-			// Not for the few samples a stamp is off by, which would be a dip in sound that never stopped.
-			if (gapSize * 200 >= this.rate) this.#onset = start;
 		}
 
 		// Write the actual samples
@@ -220,7 +226,7 @@ export class AudioRingBuffer {
 
 			for (let i = 0; i < samples; i++) {
 				const writePos = (start + i) % dst.length;
-				dst[writePos] = src[i];
+				dst[writePos] = i < fade ? (src[i] * (i + 1)) / (ramp + 1) : src[i];
 			}
 		}
 
@@ -285,7 +291,6 @@ export class AudioRingBuffer {
 		this.#writeIndex = 0;
 		this.#stalled = true;
 		this.#anchored = false;
-		this.#expected = undefined;
 	}
 
 	/** Samples played off the clock's debt so far, past what the slew read. */
@@ -303,34 +308,42 @@ export class AudioRingBuffer {
 		const count = this.#fill(output);
 		this.#declick.tail(output, count);
 		// A hold plays silence too, which the next quantum fades in from.
-		this.#silent = this.#held || edges(output, count, this.rate, silent);
-		this.#declick.onset(output);
+		this.#silent = this.#held || edges(output, count, this.rate, false);
+		this.#declick.onset(output, count, silent && count > 0);
+		this.#closed = count === output[0].length && !this.#held && this.#gap();
+		if (this.#closed) this.#declick.close(output);
 		return count;
 	}
 
-	// Whether the `consumed` samples a quantum read from `read` on reach sound that starts after a gap.
-	#rise(read: number, consumed: number, frames: number): void {
-		if (this.#onset === undefined) return;
-		const at = this.#onset - read;
-		if (at >= consumed) return;
-		this.#onset = undefined;
-		if (at >= 0) this.#declick.rise(Math.min(at, frames - 1));
+	// Whether nothing follows what was just read: under a fade's length is left in the ring, or that much of
+	// zeros comes next, a gap the writer filled.
+	#gap(): boolean {
+		const from = this.#expected;
+		if (from === undefined || from !== this.#readIndex) return false;
+		if (this.#stretch?.engaged && this.#stretched === from) return false;
+		const ramp = this.#declick.ramp;
+		if (this.#writeIndex - from < ramp) return true;
+		for (let i = 0; i < ramp; i++) {
+			for (const samples of this.#buffer) if (samples[this.#slot(from + i)] !== 0) return false;
+		}
+		return true;
 	}
 
 	// The quantum being filled doesn't go on from where the last one left off: keep what would have played there,
 	// to fade out under it.
 	#cut(): void {
 		const from = this.#expected;
-		if (from === undefined || this.#silent) return;
+		if (from === undefined || this.#silent || this.#closed) return;
 		const stretch = this.#stretch;
 		this.#declick.keep((into, n) => {
 			if (stretch?.engaged && this.#stretched === from) return stretch.peek(into, n);
+			// As far as was written. A ring that was reset says nothing was, and still holds the samples.
 			const left = this.#writeIndex - from;
-			if (left < n || left > this.capacity) return 0;
+			const kept = left > 0 && left < n ? left : n;
 			for (let channel = 0; channel < this.channels; channel++) {
-				for (let i = 0; i < n; i++) into[channel][i] = this.#buffer[channel][this.#slot(from + i)];
+				for (let i = 0; i < kept; i++) into[channel][i] = this.#buffer[channel][this.#slot(from + i)];
 			}
-			return n;
+			return kept;
 		});
 	}
 
@@ -366,7 +379,6 @@ export class AudioRingBuffer {
 			if (done !== undefined) {
 				this.#phase = 0;
 				this.#gain(done.consumed, done.filled);
-				this.#rise(this.#readIndex, done.consumed, frames);
 				this.#readIndex += done.consumed;
 				this.#stretched = this.#readIndex;
 				this.#expected = this.#readIndex;
@@ -391,7 +403,6 @@ export class AudioRingBuffer {
 					);
 				}
 				if (slewed === this.#speed) this.#gain(next.consumed, frames);
-				this.#rise(this.#readIndex, next.consumed, frames);
 				this.#readIndex += next.consumed;
 				this.#expected = this.#readIndex;
 				this.#phase = next.phase;
@@ -416,7 +427,6 @@ export class AudioRingBuffer {
 			}
 		}
 
-		this.#rise(this.#readIndex, samples, frames);
 		this.#readIndex += samples;
 		this.#expected = this.#readIndex;
 		return samples;
