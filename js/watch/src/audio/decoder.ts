@@ -17,7 +17,7 @@ import { base64ToBytes } from "../base64";
 import { nextMedia, Retry, subscribeMedia } from "../media";
 
 import type { Sync } from "../sync";
-import { type AudioBuffer, createAudioBuffer, type Playhead } from "./buffer";
+import { type AudioBuffer, createAudioBuffer } from "./buffer";
 import { type DecoderConfig, decoderConfig, type PlaybackIdentity, playbackIdentity } from "./config";
 import { Handover } from "./handover";
 import { ringSamples } from "./latency";
@@ -100,6 +100,10 @@ const FIREFOX = typeof navigator !== "undefined" && /Firefox\//.test(navigator.u
 // output on the page starts with.
 let period: number | undefined;
 let deepened = 0;
+function median(values: number[]): number {
+	return [...values].sort((a, b) => a - b)[values.length >> 1];
+}
+
 function latencyHint(sampleRate: number): AudioContextLatencyCategory | number {
 	const pinned = pinnedBuffer();
 	if (pinned !== undefined) return pinned;
@@ -131,6 +135,14 @@ const ALIGN_EVERY = 250;
 const OUTPUT_POLL = 1000;
 const OUTPUT_STEP = Time.Milli(10);
 const OUTPUT_READINGS = 5;
+
+// The audio is steered by when its samples render, on the context's clock, plus the device latency the delay
+// already holds: where the output says its speaker is (see `#speaker`) moves with every re-estimate of that latency,
+// by hundreds of ms on an output that is starved or renegotiating, and audio that chased it sped up and then held
+// in silence when the estimate came back. The picture keeps to what is heard instead. The context's clock sits a
+// fixed way from the wall clock but for the holes it plays and its drift, and is read a device buffer at a time, so
+// the offset is the median of this many alignments.
+const CLOCK_READINGS = 21;
 
 export type DecoderInput = {
 	// Whether to download the audio track. Defaults to true.
@@ -223,6 +235,8 @@ export class Decoder {
 	// How long a sample takes from the worklet to the speaker, while audio plays. Sync delays the picture by it and
 	// the ring plays that far ahead of the clock.
 	#output = new Signal<Time.Milli | undefined>(undefined);
+	// The same latency, also while the delay doesn't take it.
+	#latency: Time.Milli | undefined;
 
 	// Bumped to build the audio graph again: the watchdog found it wedged, or its output needs a deeper buffer.
 	#rebuild = new Signal(0);
@@ -424,23 +438,30 @@ export class Decoder {
 
 	#runOutput(effect: Effect): void {
 		const context = effect.get(this.#out.context);
+		if (!context) return;
 		// Not gated on `enabled`: muting would move the picture by the whole device latency. A numeric delay is fixed,
 		// so it has nothing to give the device.
-		if (!context || typeof effect.get(this.sync.in.delay) === "number" || effect.get(this.sync.out.instant)) return;
-		if (effect.get(this.sync.out.buffered)) return;
+		const given =
+			typeof effect.get(this.sync.in.delay) !== "number" &&
+			!effect.get(this.sync.out.instant) &&
+			!effect.get(this.sync.out.buffered);
 
 		const readings: number[] = [];
 		const read = () => {
 			// Safari has no outputLatency; baseLatency is the worklet's own share either way.
 			readings.push(((context.outputLatency || 0) + (context.baseLatency || 0)) * 1000);
 			if (readings.length > OUTPUT_READINGS) readings.shift();
-			const latency = Time.Milli([...readings].sort((a, b) => a - b)[readings.length >> 1]);
-			const current = this.#output.peek();
-			if (current === undefined || Math.abs(latency - current) >= OUTPUT_STEP) this.#output.set(latency);
+			const latency = Time.Milli(median(readings));
+			const current = this.#latency;
+			if (current === undefined || Math.abs(latency - current) >= OUTPUT_STEP) this.#latency = latency;
+			if (given) this.#output.set(this.#latency);
 		};
 		read();
 		effect.interval(read, OUTPUT_POLL);
-		effect.cleanup(() => this.#output.set(undefined));
+		effect.cleanup(() => {
+			this.#latency = undefined;
+			this.#output.set(undefined);
+		});
 	}
 
 	// An output that keeps running dry is rebuilt with a deeper buffer: half a second of silence, against holes and a
@@ -488,6 +509,8 @@ export class Decoder {
 		let last: Time.Micro | undefined;
 		let gained: number | undefined;
 		let aligning = false;
+		// How far the wall clock is ahead of the context's, in ms, at the last alignments.
+		const offsets: number[] = [];
 		const align = () => {
 			const ring = this.#ring;
 			if (!ring || context.state !== "running" || aligning) return;
@@ -508,14 +531,15 @@ export class Decoder {
 
 			// Unknown, the playhead is left where it is: aligned on a guess, the ring would skip or hold on it. Where it
 			// was last known stays, or the first alignment after would take it for one that isn't moving and skip.
+			offsets.push(performance.now() - context.currentTime * 1000);
+			if (offsets.length > CLOCK_READINGS) offsets.shift();
+
 			const head = ring.playhead(context);
 			if (head === undefined) return;
 			const moving = last !== undefined && head.timestamp > last;
 			last = head.timestamp;
 
-			// An output that can't say what it is playing leaves the playhead where it is.
-			const heard = this.#heard(context, head);
-			if (heard === undefined) return;
+			const heard = head.at * 1000 + median(offsets) + (this.#latency ?? 0);
 			const target = () => {
 				const goal = this.sync.goalIn(heard - performance.now() - this.sync.out.presentation.peek());
 				return goal === undefined ? undefined : Time.Micro.fromMilli(goal);
@@ -567,13 +591,7 @@ export class Decoder {
 			if (Math.abs(since) > OUTPUT_STALE) return undefined;
 			return output.contextTime + Math.max(0, since) / 1000;
 		}
-		return context.currentTime - (this.#output.peek() ?? 0) / 1000;
-	}
-
-	/** When the playhead's sample reaches the speaker, on the performance clock. */
-	#heard(context: AudioContext, head: Playhead): number | undefined {
-		const speaker = this.#speaker(context);
-		return speaker === undefined ? undefined : performance.now() + (head.at - speaker) * 1000;
+		return context.currentTime - (this.#latency ?? 0) / 1000;
 	}
 
 	#runDecoder(effect: Effect): void {

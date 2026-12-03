@@ -206,6 +206,8 @@ export class Sync {
 	#target = new Signal<Time.Milli>(Time.Milli(MIN_DELAY));
 	// When the reference was first set: the delay settles over the first seconds after (see `#grow`).
 	#anchoredAt = Number.NEGATIVE_INFINITY;
+	// The output latency in the delay as last resolved.
+	#outputTaken = Time.Milli.zero;
 	#settled = 0;
 
 	#signals = new Effect();
@@ -474,6 +476,7 @@ export class Sync {
 		const configured = effect.get(this.in.delay);
 		if (typeof configured === "number") {
 			this.#out.delay.set(configured);
+			this.#outputTaken = Time.Milli.zero;
 			return;
 		}
 
@@ -495,7 +498,11 @@ export class Sync {
 		if (!instant) delay = Time.Milli.add(delay, output);
 		const previous = this.#out.delay.peek();
 		this.#out.delay.set(delay);
-		if (delay > previous) this.#grow(delay - previous);
+		// Not for the output's share: audio already plays that far ahead of the clock (see `registerOutput`), so its
+		// playhead stays where it is when the device's latency moves, and only the picture's timing steps.
+		const rise = delay - previous - (output - this.#outputTaken);
+		this.#outputTaken = instant ? Time.Milli.zero : output;
+		if (rise > 0) this.#grow(rise);
 	}
 
 	// Run slow into a delay that rose by `by`, rather than stop the clock and the audio for it at once. Not while
