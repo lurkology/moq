@@ -16,7 +16,7 @@ import {
 import { base64ToBytes } from "../base64";
 import { nextMedia, Retry, subscribeMedia } from "../media";
 
-import type { Sync } from "../sync";
+import { NUDGE, type Sync } from "../sync";
 import { type AudioBuffer, createAudioBuffer } from "./buffer";
 import { type DecoderConfig, decoderConfig, type PlaybackIdentity, playbackIdentity } from "./config";
 import { Handover } from "./handover";
@@ -537,6 +537,7 @@ export class Decoder {
 
 			const head = ring.playhead(context);
 			if (head === undefined) return;
+			const first = last === undefined;
 			const moving = last !== undefined && head.timestamp > last;
 			last = head.timestamp;
 
@@ -547,6 +548,9 @@ export class Decoder {
 			};
 			let at = target();
 			if (at === undefined) return;
+			// The first reading can't say whether the playhead moves, and a stray not known to be one that can be played
+			// off is skipped or held. A small one waits for the second; a large one is the ring starting somewhere else.
+			if (first && Math.abs(at - head.timestamp) <= NUDGE * 1000) return;
 			const rate = this.sync.out.rate.peek();
 			// A stretch reads up to a frame past what it has played, which a tight tolerance would correct as drift.
 			const tolerance =

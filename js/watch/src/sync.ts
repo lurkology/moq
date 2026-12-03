@@ -77,7 +77,7 @@ const RATE_EVERY = 250;
 // An output this little off the clock is brought back by playing fast or slow even where a larger stray isn't owed,
 // while a track starts over or after a skip: the skip or the silence that would correct it at once is heard, and so
 // small a stray isn't.
-const NUDGE = 120;
+export const NUDGE = 120;
 const MASTER_RANGE = 1000;
 const MASTER_RECHECK = 100;
 // Running fast takes from what audio has buffered past its playhead; under this much it plays at speed instead, and
