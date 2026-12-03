@@ -2,7 +2,7 @@ import * as Catalog from "@moq/hang/catalog";
 import * as Container from "@moq/hang/container";
 import { Time } from "@moq/net";
 import { type Getter, type Inputs, type Readonlys, Signal } from "@moq/signals";
-import type { Sync } from "../sync";
+import { type Sync } from "../sync";
 import type { Source } from "./source";
 export type DecoderInput = {
     enabled: Getter<boolean>;

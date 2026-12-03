@@ -14,8 +14,9 @@ export declare class Underruns {
     /**
      * Check an output `played` seconds into its playback, given the underruns counted so far and how many ms its
      * clock has `lost` against the wall clock, if it can say. Reports whether it has now run dry often enough to need
-     * a deeper buffer, and starts over once it has.
+     * a deeper buffer, and starts over once it has. That clock is the speaker's, which also falls behind when the
+     * output's `latency`, in ms, grows: time lost to that is no hole.
      */
-    check(played: number, counted: number, lost: number | undefined): boolean;
+    check(played: number, counted: number, lost: number | undefined, latency?: number): boolean;
 }
 //# sourceMappingURL=underrun.d.ts.map

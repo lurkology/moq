@@ -21,6 +21,7 @@ export type Delay = "instant" | "auto" | "adaptive" | Time.Milli;
 export declare const MAX_RATE = 1.25;
 /** The most latency a stall may leave that is played off rather than skipped, in ms. */
 export declare const MAX_DEBT: number;
+export declare const NUDGE = 120;
 export type SyncInput = {
     /** How far playback trails the live edge. See {@link Delay}. */
     delay: Getter<Delay>;
@@ -69,7 +70,13 @@ export declare class Sync {
      * output skip ahead to meet it. Audio that arrives later than its ring needs it, though not late enough to count
      * on arrival, or that the decoder hands over late, leaves the ring's playhead behind.
      */
-    owe(behind: number): void;
+    owe(behind: number): boolean;
+    /**
+     * Bring the clock forward by the `ahead` ms an output has got ahead of it, which the output then makes up by
+     * playing slow, rather than have it hold in silence until the clock arrives. Returns whether it did: not past
+     * the most a delay that rose is grown into (see `#grow`), nor, but for a small stray, where a rise isn't grown into.
+     */
+    lead(ahead: number): boolean;
     /** Include a decoder's rendition delay in the "auto" playback clock until disposed. */
     register(jitter: Getter<Time.Milli | undefined>): Dispose;
     /**

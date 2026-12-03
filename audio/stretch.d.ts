@@ -12,6 +12,11 @@ export declare class Stretch {
     get lookahead(): number;
     /** Where in the input, in samples past the playhead, the next sample out of the stretch comes from. */
     get next(): number;
+    /**
+     * Copy up to `n` of the samples it would play next into `into` without playing them, and return how many: what
+     * a fade out goes on with when the ring cuts the stretch short.
+     */
+    peek(into: Float32Array[], n: number): number;
     /** Drop the stretch, as when something else moved the playhead. */
     reset(): void;
     /**
