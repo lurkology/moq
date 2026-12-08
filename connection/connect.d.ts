@@ -3,7 +3,7 @@ import * as Time from "../time.ts";
 import type { Established } from "./established.ts";
 /** Tuning for the WebSocket fallback used when WebTransport is unavailable or loses the connect race. */
 export interface WebSocketProps {
-    /** Enable the WebSocket fallback. Defaults to `true`. */
+    /** Enable the WebSocket fallback. Defaults to `false`: the relay we use has no WebSocket endpoint. */
     enabled?: boolean;
     /** Use a different URL than WebTransport. By default, `https` maps to `wss` and `http` to `ws`. */
     url?: URL;

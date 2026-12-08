@@ -66,7 +66,7 @@ async function connectInner(url, props, abort) {
     // Give QUIC a head start to connect before trying WebSocket, unless WebSocket has won in the past.
     // NOTE that QUIC should be faster because it involves 1/2 fewer RTTs.
     const headstart = !webtransport || websocketWon.has(url.toString()) ? 0 : (props.websocket?.delay ?? DEFAULT_WEBSOCKET_DELAY_MS);
-    const websocket = props.websocket?.enabled !== false
+    const websocket = props.websocket?.enabled === true
         ? connectWebSocket(props.websocket?.url ?? url, headstart, cancel)
         : undefined;
     if (!websocket && !webtransport) {
