@@ -48,7 +48,7 @@ var y = 250, te = 4e3, b = class {
 		let n = this.#e;
 		this.#e = Math.min(n * 2, te), console.debug(`${t}: subscription over, subscribing again in ${n}ms`), e.timer(() => this.count.update((e) => e + 1), n);
 	}
-}, x = 20, S = 100, ne = 2e3, re = 1e3, ie = .98, ae = .97, C = 50, w = 3e4, oe = 24e4, se = 1e3, ce = .85, le = 5e3, ue = 500, de = 6e4, fe = 6e4, pe = 1e4, me = 80, he = class {
+}, x = 20, S = 200, ne = 4e3, re = 1e3, ie = .98, ae = .97, C = 50, w = 3e4, oe = 24e4, se = 1e3, ce = .85, le = 5e3, ue = 500, de = 6e4, fe = 6e4, pe = 1e4, me = 80, he = class {
 	#e = new Float64Array(S);
 	#t = 0;
 	#n;
@@ -97,7 +97,7 @@ var y = 250, te = 4e3, b = class {
 		for (let e = 0; e < S; e++) this.#e[e] *= n;
 		this.#e[Math.floor(Math.max(0, this.#t) / x)] += 1 - n;
 		let r = 0;
-		for (let e = this.#e[0]; e < ae && r < 99;) e += this.#e[++r];
+		for (let e = this.#e[0]; e < ae && r < 199;) e += this.#e[++r];
 		let i = (r + 2) * x, a = Math.min(ne, Math.max(300, Math.ceil(i / C) * C));
 		if (this.#s !== void 0 && e - this.#s >= fe && (this.#s = void 0, t || (this.#a = le)), this.#c !== void 0 && e - this.#c >= fe && (this.#c = void 0, this.#o = w), a >= this.#i) {
 			a > se && !t && this.#s !== void 0 && (this.#a = Math.min(this.#a * 2, w)), a > this.#i && this.#c !== void 0 && (this.#o = Math.min(this.#o * 2, oe), this.#c = void 0), this.#i = a, this.#r = void 0;
@@ -3886,4 +3886,4 @@ var hi = class {
 //#endregion
 export { bn as _, Yn as a, Me as b, Gn as c, Wn as d, Vn as f, wn as g, Tn as h, Kr as i, Hn as l, Fn as m, hi as n, Jn as o, In as p, li as r, Kn as s, gi as t, Un as u, E as v, Ie as x, xe as y };
 
-//# sourceMappingURL=player-ny0Crw_t.js.map
+//# sourceMappingURL=player-DC_lCIP1.js.map
