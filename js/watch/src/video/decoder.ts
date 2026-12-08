@@ -688,7 +688,10 @@ class DecoderTrack {
 			? new ElementDecoder(init, {
 					sync: this.sync,
 					element: this.element,
-					init: this.config.container.kind === "cmaf" ? base64ToBytes(this.config.container.init) : new Uint8Array(),
+					init:
+						this.config.container.kind === "cmaf"
+							? base64ToBytes(this.config.container.init)
+							: new Uint8Array(),
 					size: () => {
 						const config = this.catalog.peek()?.video?.renditions?.[this.track];
 						return config?.codedWidth && config.codedHeight
