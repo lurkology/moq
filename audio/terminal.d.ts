@@ -26,6 +26,10 @@ export declare class Terminal {
     #private;
     /** The exclusive source endpoint most recently received. */
     get end(): Time.Micro | undefined;
+    /** Take `count` for seen without starting a new epoch: the timeline ran on past what it marks. */
+    carry(count: number): void;
+    /** The count last applied. */
+    get discontinuity(): number;
     /** Reset state for a new container consumer with Opus pre-skip in 48 kHz frames. */
     clear(preSkip?: number): void;
     /** Apply one ordered consumer result and report whether its codec epoch changed. */

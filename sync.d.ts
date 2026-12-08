@@ -53,6 +53,7 @@ type SyncOutput = {
     debt: Signal<Time.Milli>;
     jumps: Signal<number>;
     backlog: Signal<Time.Milli>;
+    patience: Signal<Time.Milli>;
 };
 export declare class Sync {
     #private;
@@ -71,6 +72,11 @@ export declare class Sync {
      * on arrival, or that the decoder hands over late, leaves the ring's playhead behind.
      */
     owe(behind: number): boolean;
+    /**
+     * Sound the link was too late with was skipped, `gap` ms of it: the delay fell that short, which "adaptive" learns
+     * like a stall. Nothing is owed for it, since what was skipped is not played.
+     */
+    missed(gap: number): void;
     /**
      * Bring the clock forward by the `ahead` ms an output has got ahead of it, which the output then makes up by
      * playing slow, rather than have it hold in silence until the clock arrives. Returns whether it did: not past
