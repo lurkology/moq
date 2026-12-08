@@ -21,7 +21,7 @@ const SETUP_CLOSE_GRACE_MS = 100;
 
 /** Tuning for the WebSocket fallback used when WebTransport is unavailable or loses the connect race. */
 export interface WebSocketProps {
-	/** Enable the WebSocket fallback. Defaults to `true`. */
+	/** Enable the WebSocket fallback. Defaults to `false`: the relay we use has no WebSocket endpoint. */
 	enabled?: boolean;
 
 	/** Use a different URL than WebTransport. By default, `https` maps to `wss` and `http` to `ws`. */
@@ -186,7 +186,7 @@ async function connectInner(url: URL, props: Omit<ConnectProps, "url">, abort: P
 	const headstart =
 		!webtransport || websocketWon.has(url.toString()) ? 0 : (props.websocket?.delay ?? DEFAULT_WEBSOCKET_DELAY_MS);
 	const websocket =
-		props.websocket?.enabled !== false
+		props.websocket?.enabled === true
 			? connectWebSocket(props.websocket?.url ?? url, headstart, cancel)
 			: undefined;
 
