@@ -105,7 +105,7 @@ var y = 250, te = 4e3, b = class {
 		}
 		this.#r ??= e, e - this.#r >= (t ? this.#a : this.#o) && (t && (this.#s = e), this.#c = e, this.#i = a, this.#r = void 0);
 	}
-}, ge = r.Milli(20), _e = r.Milli(100), T = r.Milli(3e3), ve = 60, ye = 1500, be = .02, xe = 1.25, Se = 30, Ce = .002, we = .3, Te = 1e3, Ee = 1e4, E = Ee * .25, D = E, De = Ee, Oe = 1e3, ke = 2e3, Ae = 1e3, je = 250, Me = 120, Ne = 1e3, Pe = 100, Fe = 120, Ie = 400, Le = class e {
+}, ge = r.Milli(20), _e = r.Milli(100), T = r.Milli(3e3), ve = 60, ye = 4e3, be = .02, xe = 1.25, Se = 30, Ce = .002, we = .3, Te = 1e3, Ee = 1e4, E = Ee * .25, D = E, De = Ee, Oe = 1e3, ke = 2e3, Ae = 1e3, je = 250, Me = 120, Ne = 1e3, Pe = 100, Fe = 120, Ie = 400, Le = class e {
 	in;
 	#e = {
 		reference: new a(void 0),
@@ -189,7 +189,7 @@ var y = 250, te = 4e3, b = class {
 	}
 	#k(e) {
 		if (e === 0 || e > 0 && this.#j()) return 1;
-		let t = Math.abs(e), n = e > 0 ? .25 : .09999999999999998, r = t < Se ? Ce : Math.min(Math.max(t / ye, be), n);
+		let t = Math.abs(e), n = e > 0 ? .25 : .050000000000000044, r = t < Se ? Ce : Math.min(Math.max(t / ye, be), n);
 		return 1 + Math.sign(e) * r;
 	}
 	pay(e) {
@@ -3912,4 +3912,4 @@ var gi = class {
 //#endregion
 export { xn as _, Xn as a, Me as b, Kn as c, Gn as d, Hn as f, Tn as g, En as h, qr as i, Un as l, In as m, gi as n, Yn as o, Ln as p, ui as r, qn as s, _i as t, Wn as u, E as v, Le as x, xe as y };
 
-//# sourceMappingURL=player-CGnBJAzW.js.map
+//# sourceMappingURL=player-D7AkKMQE.js.map
