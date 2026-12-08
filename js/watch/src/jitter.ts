@@ -17,7 +17,7 @@
 export const MIN_DELAY = 300;
 
 const BUCKET = 20;
-const BUCKETS = 100;
+const BUCKETS = 200;
 const MAX_DELAY = BUCKET * BUCKETS;
 const WINDOW = 1000;
 const FORGET = 0.98;
