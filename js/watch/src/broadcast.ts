@@ -8,6 +8,8 @@ import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Si
 import { Retry } from "./media";
 import { toHang } from "./msf";
 
+const WITHDRAWN_GRACE = 5000;
+
 type ReferencedRendition = {
 	broadcast?: Path.Relative;
 };
@@ -120,6 +122,8 @@ export class Broadcast {
 	// strands the filtered copy on the previous contents.
 	readonly #raw = new Signal<Catalog.Root | undefined>(undefined);
 	#catalogRetry = new Retry();
+	// The broadcast name the fetched catalog in `#raw` came from.
+	#catalogName: Moq.Path.Valid | undefined;
 
 	#signals: Effect;
 
@@ -271,7 +275,14 @@ export class Broadcast {
 		const broadcast = effect.get(this.out.active);
 		// A withdrawn handle can close before its removal propagates through the active signal.
 		if (!broadcast || effect.get(broadcast.closed) !== undefined) {
-			this.#clearCatalog();
+			// A relay withdraws a live broadcast and announces it again a second later now and then. Clearing the
+			// catalog at once tears the decoders down with what they have buffered, and playback stops for the gap
+			// plus the whole delay; held, the audio buffer plays through.
+			if (this.#raw.peek() !== undefined && this.#catalogName === name) {
+				effect.timer(() => this.#clearCatalog(), WITHDRAWN_GRACE);
+			} else {
+				this.#clearCatalog();
+			}
 			return;
 		}
 
@@ -308,6 +319,7 @@ export class Broadcast {
 					console.debug("received catalog", format, this.in.name.peek(), update);
 
 					this.#raw.set(Catalog.checkResolvable(Catalog.checkRenditions(update), name), true);
+					this.#catalogName = name;
 					this.#out.status.set("live");
 					this.#catalogRetry.ok();
 				}
@@ -326,6 +338,7 @@ export class Broadcast {
 	}
 
 	#clearCatalog(): void {
+		this.#catalogName = undefined;
 		this.#raw.set(undefined);
 		this.#out.status.set("offline");
 	}
