@@ -1,9 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import * as Catalog from "@moq/hang/catalog";
+import * as Json from "@moq/json";
 import * as Moq from "@moq/net";
 import { Origin, Path } from "@moq/net";
 import { Effect, Signal } from "@moq/signals";
-import { Broadcast } from "./broadcast";
+import { Broadcast, WITHDRAWN_GRACE } from "./broadcast";
 
 function publish(origin: Origin.Producer, path: Path.Valid) {
 	const broadcast = origin.createBroadcast(path);
@@ -334,6 +335,70 @@ describe("manual catalog", () => {
 			expect(videoRenditions(source)).toEqual(["one", "two"]);
 		} finally {
 			source.close();
+			owner.close();
+		}
+	});
+});
+
+describe("a withdrawn broadcast", () => {
+	const live = (owner: Origin.Producer, path: Path.Valid) => {
+		const producer = owner.createBroadcast(path);
+		const catalog = new Json.Snapshot.Producer<Catalog.Root>({ track: producer.createTrack(Catalog.TRACK) });
+		catalog.update({ video: { renditions: { v: video("avc1.64001f") } } } as Catalog.Root);
+		producer.announce();
+		return producer;
+	};
+	const until = async (done: () => boolean): Promise<void> => {
+		for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	};
+
+	it("keeps its catalog through a short gap and loses it after the grace", async () => {
+		const owner = new Origin.Producer();
+		const path = Path.from("live.hang");
+		const first = live(owner, path);
+		const source = new Broadcast({ origin: owner, name: path, enabled: true });
+		try {
+			await until(() => source.out.status.peek() === "live");
+			expect(videoRenditions(source)).toEqual(["v"]);
+
+			first.close();
+			await until(() => source.out.active.peek() === undefined);
+			await settle();
+			expect(source.out.status.peek()).toBe("live");
+			expect(videoRenditions(source)).toEqual(["v"]);
+
+			const second = live(owner, path);
+			await until(() => source.out.active.peek() !== undefined);
+			await settle();
+			expect(source.out.status.peek()).toBe("live");
+			expect(videoRenditions(source)).toEqual(["v"]);
+
+			second.close();
+			await until(() => source.out.active.peek() === undefined);
+			await new Promise((resolve) => setTimeout(resolve, WITHDRAWN_GRACE + 200));
+			expect(source.out.status.peek()).toBe("offline");
+			expect(videoRenditions(source)).toEqual([]);
+		} finally {
+			source.close();
+			owner.close();
+		}
+	}, 15_000);
+
+	it("loses its catalog at once when the name changes", async () => {
+		const owner = new Origin.Producer();
+		const path = Path.from("live.hang");
+		const producer = live(owner, path);
+		const name = new Signal<Path.Valid>(path);
+		const source = new Broadcast({ origin: owner, name, enabled: true });
+		try {
+			await until(() => source.out.status.peek() === "live");
+			name.set(Path.from("other.hang"));
+			await settle();
+			expect(videoRenditions(source)).toEqual([]);
+			expect(source.out.status.peek()).not.toBe("live");
+		} finally {
+			source.close();
+			producer.close();
 			owner.close();
 		}
 	});

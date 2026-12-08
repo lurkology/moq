@@ -8,7 +8,8 @@ import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Si
 import { Retry } from "./media";
 import { toHang } from "./msf";
 
-const WITHDRAWN_GRACE = 5000;
+/** How long the catalog outlives a broadcast that was withdrawn, for one announced again at once. */
+export const WITHDRAWN_GRACE = 5000;
 
 type ReferencedRendition = {
 	broadcast?: Path.Relative;

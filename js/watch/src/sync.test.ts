@@ -195,3 +195,69 @@ describe("wait", () => {
 		sync.close();
 	});
 });
+
+describe("patience", () => {
+	it("leaves most of a fixed delay for a late group", async () => {
+		const sync = new Sync({ delay: Time.Milli(4000) });
+		await flush();
+		expect(sync.out.patience.peek()).toBe(Time.Milli(3600));
+		sync.close();
+	});
+
+	it("is nothing where the delay is under the margin", async () => {
+		const sync = new Sync({ delay: Time.Milli(300) });
+		await flush();
+		expect(sync.out.patience.peek()).toBe(Time.Milli.zero);
+		sync.close();
+	});
+
+	it("is nothing where nothing is caught up", async () => {
+		for (const sync of [
+			new Sync({ delay: "instant" }),
+			new Sync({ delay: Time.Milli(4000), buffer: Time.Milli(500) }),
+		]) {
+			await flush();
+			expect(sync.out.patience.peek()).toBe(Time.Milli.zero);
+			sync.close();
+		}
+	});
+
+	it("follows the adaptive delay", async () => {
+		const sync = new Sync({ delay: "adaptive" });
+		await flush();
+		expect(sync.out.patience.peek()).toBe(Time.Milli(Math.max(0, sync.out.delay.peek() - 400)));
+		sync.close();
+	});
+});
+
+describe("missed", () => {
+	it("raises the adaptive delay for sound that had to be skipped", async () => {
+		let now = 100_000;
+		const clock = spyOn(Time.Milli, "now").mockImplementation(() => Time.Milli(now));
+		const sync = new Sync({ delay: "adaptive" });
+		try {
+			await flush();
+			sync.received(Time.Milli(0), "audio");
+			now += 10_000;
+			const before = sync.out.delay.peek();
+			for (let i = 0; i < 8; i++) {
+				sync.missed(600);
+				now += 1100;
+			}
+			await flush();
+			expect(sync.out.delay.peek()).toBeGreaterThan(before);
+		} finally {
+			sync.close();
+			clock.mockRestore();
+		}
+	});
+
+	it("does nothing to a fixed delay", async () => {
+		const sync = new Sync({ delay: Time.Milli(2000) });
+		await flush();
+		for (let i = 0; i < 8; i++) sync.missed(600);
+		await flush();
+		expect(sync.out.delay.peek()).toBe(Time.Milli(2000));
+		sync.close();
+	});
+});
