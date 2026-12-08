@@ -126,8 +126,7 @@ type SyncOutput = {
 	// would sit further than `maxAge` ahead of the playhead. See `reset()`.
 	buffered: Signal<boolean>;
 
-	// Derived: `delay + buffer`, the furthest a held frame may sit ahead of the playhead. Feeds the
-	// transport subscription and the container consumer, which bound the same span. Always finite.
+	// Derived: `delay + buffer`, the furthest a held frame may sit ahead of the playhead. Always finite.
 	maxAge: Signal<Time.Milli>;
 
 	// Derived: whether the delay is "instant". Read this rather than `in.delay` to react to the mode
@@ -375,12 +374,11 @@ export class Sync {
 		if (!owed && !this.#nudges(behind)) return false;
 		// The delay fell short as surely as if the audio had arrived that late, and a shortfall that recurs is
 		// learned the same way. Not while catching up, when it is the stretch lagging what it was asked.
-		if (owed && !this.#catching(now) && this.#adaptive) {
-			this.#adaptive.short(behind, now);
-			this.#target.set(Time.Milli(this.#adaptive.delay));
-		}
+		const short = owed && !this.#catching(now);
+		if (short) this.#adaptive?.short(behind, now);
 		this.#setDebt(this.#debtNow(now) + behind, now);
 		if (this.#debt > JUMP) this.#jump(now);
+		if (short && this.#adaptive) this.#target.set(Time.Milli(this.#adaptive.delay));
 		return true;
 	}
 
@@ -604,13 +602,12 @@ export class Sync {
 		// Audio plays an output latency ahead of the clock (see `registerOutput`), so it is late that much sooner.
 		const lead = label === "audio" ? this.#lead() : 0;
 		if (sleep < lead && this.#accrues(lead - sleep, now)) {
-			if (this.#adaptive) {
-				this.#adaptive.stalled(Time.Milli.sub(ref, currentRef), now);
-				this.#target.set(Time.Milli(this.#adaptive.delay));
-			}
+			this.#adaptive?.stalled(Time.Milli.sub(ref, currentRef), now);
 			this.#setDebt(debt + lead - sleep, now);
 			sleep = Time.Milli(lead);
 			if (this.#debt > JUMP) this.#jump(now);
+			// after the debt, which a rise of the delay is taken out of
+			if (this.#adaptive) this.#target.set(Time.Milli(this.#adaptive.delay));
 		}
 		if (sleep < 0) {
 			const entry = this.#late.get(label);

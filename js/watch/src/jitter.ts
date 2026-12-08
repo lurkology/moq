@@ -118,8 +118,9 @@ export class JitterBuffer {
 			this.#floor = Infinity;
 			this.#floorEnd = now + FLOOR_WINDOW;
 		}
-		// a frame this late is a stall, which `Sync` turns into latency it plays off rather than a delay kept for good
-		if (late >= STALL) return this.#delay;
+		// a frame this late is a stall, which `Sync` turns into latency it plays off rather than a delay kept for good,
+		// unless the delay already covers it: then it is what keeps the delay there
+		if (late >= Math.max(STALL, this.#delay)) return this.#delay;
 		this.#roll(now);
 		this.#peak = Math.max(this.#peak, late);
 
