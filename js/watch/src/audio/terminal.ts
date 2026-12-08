@@ -38,6 +38,16 @@ export class Terminal {
 		return this.#end;
 	}
 
+	/** Take `count` for seen without starting a new epoch: the timeline ran on past what it marks. */
+	carry(count: number): void {
+		this.#discontinuity = count;
+	}
+
+	/** The count last applied. */
+	get discontinuity(): number {
+		return this.#discontinuity;
+	}
+
 	/** Reset state for a new container consumer with Opus pre-skip in 48 kHz frames. */
 	clear(preSkip = 0): void {
 		this.#discontinuity = 0;

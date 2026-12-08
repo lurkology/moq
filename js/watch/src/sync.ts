@@ -84,6 +84,10 @@ const MASTER_RECHECK = 100;
 // the debt waits for the audio that hasn't arrived.
 const CUSHION = 120;
 
+// What is left of the delay once a consumer gave up waiting for a late group: the frames it held back meanwhile still
+// have to decode and, for audio, reach the ring an output latency ahead.
+const PATIENCE_MARGIN = 400;
+
 export type SyncInput = {
 	/** How far playback trails the live edge. See {@link Delay}. */
 	delay: Getter<Delay>;
@@ -152,6 +156,10 @@ type SyncOutput = {
 	// How far back a media consumer may hold frames before it skips them: `maxAge` plus the most debt that is ever
 	// played off rather than skipped, since the frames a stall held up are the ones played through.
 	backlog: Signal<Time.Milli>;
+
+	// How long a media consumer may wait for a group the link is late with while later ones arrive: most of the
+	// delay, which what it reads out waits anyway.
+	patience: Signal<Time.Milli>;
 };
 
 export class Sync {
@@ -170,6 +178,7 @@ export class Sync {
 		debt: new Signal<Time.Milli>(Time.Milli.zero),
 		jumps: new Signal<number>(0),
 		backlog: new Signal<Time.Milli>(Time.Milli.zero),
+		patience: new Signal<Time.Milli>(Time.Milli.zero),
 	};
 	readonly out = readonlys(this.#out);
 
@@ -238,6 +247,7 @@ export class Sync {
 		const maxAge = effect.get(this.#out.maxAge);
 		const catching = !instant && !buffered;
 		this.#out.backlog.set(catching ? Time.Milli.add(maxAge, Time.Milli(JUMP)) : maxAge);
+		this.#out.patience.set(Time.Milli(catching ? Math.max(0, effect.get(this.#out.delay) - PATIENCE_MARGIN) : 0));
 		if (!catching) {
 			this.#setDebt(0, Time.Milli.now());
 			return;
@@ -380,6 +390,20 @@ export class Sync {
 		if (this.#debt > JUMP) this.#jump(now);
 		if (short && this.#adaptive) this.#target.set(Time.Milli(this.#adaptive.delay));
 		return true;
+	}
+
+	/**
+	 * Sound the link was too late with was skipped, `gap` ms of it: the delay fell that short, which "adaptive" learns
+	 * like a stall. Nothing is owed for it, since what was skipped is not played.
+	 */
+	missed(gap: number): void {
+		const now = Time.Milli.now();
+		if (!this.#adaptive || now < this.#settled) return;
+		if (typeof document !== "undefined" && document.hidden) return;
+		// It was skipped after most of the delay was spent waiting for it, so the delay is short by a share of
+		// itself too: the climb to what the link needs then takes a few steps, with sound dropping out the while.
+		this.#adaptive.short(Math.max(gap, this.#adaptive.delay / 2), now);
+		this.#target.set(Time.Milli(this.#adaptive.delay));
 	}
 
 	/**
@@ -601,7 +625,10 @@ export class Sync {
 		let sleep = Time.Milli.add(Time.Milli.sub(currentRef, ref), Time.Milli(delay + debt));
 		// Audio plays an output latency ahead of the clock (see `registerOutput`), so it is late that much sooner.
 		const lead = label === "audio" ? this.#lead() : 0;
-		if (sleep < lead && this.#accrues(lead - sleep, now)) {
+		// While sound plays, a late picture is the picture's to make up, as on a link that has room for the audio
+		// alone: held back for it, the clock would stop sound that arrived in time.
+		const holds = label !== "video" || this.#master?.() === undefined;
+		if (sleep < lead && holds && this.#accrues(lead - sleep, now)) {
 			this.#adaptive?.stalled(Time.Milli.sub(ref, currentRef), now);
 			this.#setDebt(debt + lead - sleep, now);
 			sleep = Time.Milli(lead);

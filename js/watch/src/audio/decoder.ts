@@ -218,6 +218,8 @@ export class Decoder {
 
 	// Ordered discontinuity and endpoint state from the container consumer.
 	#terminal = new Terminal();
+	// The newest frame applied to it, which tells a hole from a rewind.
+	#newest: Time.Micro | undefined;
 
 	// Which subscription the ring's buffered samples came from. See #runDecoder.
 	#handover = new Handover();
@@ -655,6 +657,7 @@ export class Decoder {
 		const preSkip =
 			config.codec === "opus" && config.description ? Util.Opus.preSkip(Util.Hex.toBytes(config.description)) : 0;
 		this.#terminal.clear(preSkip);
+		this.#newest = undefined;
 		const format =
 			config.container.kind === "loc" ? new Container.Loc.Format("audio") : new Container.Legacy.Format(config);
 		// Create consumer with slightly less latency than the render worklet to avoid underflowing.
@@ -662,6 +665,7 @@ export class Decoder {
 		const consumer = new Container.Consumer(sub, {
 			format,
 			maxAge: this.sync.out.backlog,
+			patience: this.sync.out.patience,
 		});
 		effect.cleanup(() => consumer.close());
 
@@ -757,6 +761,7 @@ export class Decoder {
 		const opusDescription = config.description ? Util.Hex.toBytes(config.description) : init.description;
 		const preSkip = config.codec === "opus" && opusDescription ? Util.Opus.preSkip(opusDescription) : 0;
 		this.#terminal.clear(preSkip);
+		this.#newest = undefined;
 		// Opus in CMAF uses raw packets (not OGG-wrapped), so description must be omitted.
 		// The dOps box from the init segment is not a valid OGG Identification Header.
 		const description =
@@ -769,6 +774,7 @@ export class Decoder {
 		const consumer = new Container.Consumer(sub, {
 			format: new Container.Cmaf.Format(init),
 			maxAge: this.sync.out.backlog,
+			patience: this.sync.out.patience,
 		});
 		effect.cleanup(() => consumer.close());
 
@@ -1028,7 +1034,20 @@ export class Decoder {
 		end?: Time.Micro;
 		frame?: { timestamp: Time.Micro };
 	}): boolean {
-		if (!this.#terminal.update(next)) return false;
+		const timestamp = next.frame?.timestamp;
+		if (next.discontinuity !== this.#terminal.discontinuity && !this.sync.out.buffered.peek()) {
+			// Live, the count also rises for a hole the consumer skipped, which the timeline runs on past: what is
+			// buffered from before it still plays, where a reset would drop it and go silent for the whole delay.
+			// Which it is shows on the next frame.
+			if (timestamp === undefined) next = { ...next, discontinuity: this.#terminal.discontinuity };
+			else if (this.#newest !== undefined && timestamp > this.#newest) {
+				this.#terminal.carry(next.discontinuity);
+				this.sync.missed(Time.Milli.fromMicro((timestamp - this.#newest) as Time.Micro));
+			}
+		}
+		const reset = this.#terminal.update(next);
+		if (timestamp !== undefined) this.#newest = timestamp;
+		if (!reset) return false;
 		this.#ring?.reset();
 		this.#expected = undefined;
 		this.#opus = undefined;

@@ -729,6 +729,7 @@ class DecoderTrack {
 		const consumer = new Container.Consumer(sub, {
 			format,
 			maxAge: this.sync.out.backlog,
+			patience: this.sync.out.patience,
 		});
 		effect.cleanup(() => consumer.close());
 
@@ -827,6 +828,7 @@ class DecoderTrack {
 					}
 				: cmaf,
 			maxAge: this.sync.out.backlog,
+			patience: this.sync.out.patience,
 		});
 		effect.cleanup(() => consumer.close());
 
