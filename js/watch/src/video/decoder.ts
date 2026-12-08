@@ -536,6 +536,8 @@ class DecoderTrack {
 	// The last discontinuity count seen from the container consumer; doubles as a generation
 	// so in-flight decodes from before a rewind can be dropped on output.
 	#discontinuity = 0;
+	// The last count seen, which a hole that was played across leaves ahead of the generation.
+	#counted = 0;
 	// The generation each frame in the decoder went in under, by timestamp.
 	#fedIn = new Map<number, number>();
 
@@ -757,10 +759,10 @@ class DecoderTrack {
 				const next = await nextMedia(consumer);
 				if (!next) break;
 
-				// Publisher rewound: flush queued/in-flight video and re-anchor before decoding.
-				if (this.#onDiscontinuity(next.discontinuity)) previous = undefined;
-
 				const { frame } = next;
+				// Publisher rewound: flush queued/in-flight video and re-anchor before decoding.
+				if (this.#onDiscontinuity(next.discontinuity, frame?.timestamp, previous)) previous = undefined;
+
 				if (!frame) continue; // The group is done
 
 				// An older keyframe would replace the codec references needed by live deltas. Group
@@ -856,10 +858,10 @@ class DecoderTrack {
 				const next = await nextMedia(consumer);
 				if (!next) break;
 
-				// Publisher rewound: flush queued/in-flight video and re-anchor before decoding.
-				if (this.#onDiscontinuity(next.discontinuity)) previous = undefined;
-
 				const { frame } = next;
+				// Publisher rewound: flush queued/in-flight video and re-anchor before decoding.
+				if (this.#onDiscontinuity(next.discontinuity, frame?.timestamp, previous)) previous = undefined;
+
 				if (!frame) continue;
 
 				// An older keyframe would replace the codec references needed by live deltas. Group
@@ -1110,8 +1112,20 @@ class DecoderTrack {
 	// the generation drops in-flight decodes on output. The held frame is left in place so the
 	// last picture shows until the new keyframe renders, instead of flashing empty. Returns true
 	// if a rewind was handled.
-	#onDiscontinuity(count: number): boolean {
-		if (count === this.#discontinuity) return false;
+	#onDiscontinuity(count: number, timestamp: Time.Micro | undefined, previous: Time.Micro | undefined): boolean {
+		if (count === this.#counted) return false;
+		if (!this.sync.out.buffered.peek()) {
+			// Live, the count also rises for a hole the consumer skipped, a group the link never finished. The
+			// timeline runs on past it, so what is queued from before it still plays and the clock stays where it
+			// is: dropped and anchored again, a hole would cost the whole delay twice over. Which it is shows on
+			// the next frame.
+			if (timestamp === undefined) return false;
+			if (previous !== undefined && timestamp > previous) {
+				this.#counted = count;
+				return false;
+			}
+		}
+		this.#counted = count;
 		// The count also rises while a group carries on, whose queued frames the frames after them refer to, and
 		// fed as they arrived they would all be in the decoder by now anyway. They go in under the old generation.
 		this.#feed?.(true);
