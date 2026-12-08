@@ -1,1 +1,1 @@
-{"version":3,"file":"priority.d.ts","sourceRoot":"","sources":["../../src/catalog/priority.ts"],"names":[],"mappings":"AACA,8DAA8D;AAC9D,eAAO,MAAM,QAAQ;aACpB,OAAO,EAAE,GAAG;aACZ,IAAI,EAAE,EAAE;aACR,KAAK,EAAE,EAAE;aACT,KAAK,EAAE,EAAE;CACA,CAAC"}
+{"version":3,"file":"priority.d.ts","sourceRoot":"","sources":["../../src/catalog/priority.ts"],"names":[],"mappings":"AACA,8DAA8D;AAC9D,eAAO,MAAM,QAAQ;aAGpB,OAAO,EAAE,EAAE;aACX,IAAI,EAAE,EAAE;aACR,KAAK,EAAE,EAAE;aACT,KAAK,EAAE,EAAE;CACA,CAAC"}
