@@ -638,7 +638,9 @@ export class Decoder {
 			broadcast: active,
 			track,
 			priority: Catalog.PRIORITY.audio,
-			maxAge: this.sync.out.maxAge,
+			// The backlog, like the consumers below: a group cut at the delay loses the frames a stall held up, which
+			// catch-up is there to play through.
+			maxAge: this.sync.out.backlog,
 		});
 		if (!sub) return;
 
