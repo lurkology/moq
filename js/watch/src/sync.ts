@@ -41,13 +41,15 @@ const SETTLE = Time.Milli(3000);
 // fast, the faster the more there is. Debt that would take longer than CATCH_MAX to play off is skipped instead, and
 // so is one the link never lets shrink.
 const ACCRUE_MIN = 60;
-const CATCH_TAU = 1500;
+// Long enough that a debt of a tenth of a second, what audio a little late leaves, is played off within a few
+// percent of speed: a change of tempo that small isn't heard, and one of a tenth is.
+const CATCH_TAU = 4000;
 const RATE_MIN = 0.02;
 /** The fastest playback runs while it plays off latency a stall left behind. */
 export const MAX_RATE = 1.25;
 // A delay that rises is grown into by running slow, as NetEq's preemptive expand does, rather than held in silence,
 // at most this much of it; the rest is held.
-const MIN_RATE = 0.9;
+const MIN_RATE = 0.95;
 const MAX_CREDIT = 1000;
 // Debt this small is played off at a speed the slew's resampler takes unheard, rather than stretched (see `Slew`).
 // NetEq leaves a buffer this close to its target alone.
@@ -401,7 +403,8 @@ export class Sync {
 		if (!this.#adaptive || now < this.#settled) return;
 		if (typeof document !== "undefined" && document.hidden) return;
 		// It was skipped after most of the delay was spent waiting for it, so the delay is short by a share of
-		// itself too: the climb to what the link needs then takes a few steps, with sound dropping out the while.
+		// itself too. Voted in like a late frame, not taken at once: a rise that large is itself a second of
+		// silence, and one the next punctual seconds take back is paid for again.
 		this.#adaptive.short(Math.max(gap, this.#adaptive.delay / 2), now);
 		this.#target.set(Time.Milli(this.#adaptive.delay));
 	}
