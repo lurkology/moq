@@ -96,7 +96,11 @@ export class JitterBuffer {
 	stalled(late: number, now: number) {
 		this.#stalls = this.#stalls.filter((at) => now - at < RECUR);
 		this.#stalls.push(now);
-		if (this.#stalls.length >= 2 && late < MAX_DELAY) this.#peak = Math.max(this.#peak, late);
+		if (this.#stalls.length < 2 || late >= MAX_DELAY) return;
+		// `add` isn't called while a stall's latency is played off, and on a link that keeps falling behind that
+		// never ends, so the windows are closed from here too.
+		this.#roll(now);
+		this.#peak = Math.max(this.#peak, late);
 	}
 
 	// The delay played at fell `by` ms short of what playback needed after a frame arrived, taken like a stall of that
@@ -116,15 +120,19 @@ export class JitterBuffer {
 		}
 		// a frame this late is a stall, which `Sync` turns into latency it plays off rather than a delay kept for good
 		if (late >= STALL) return this.#delay;
+		this.#roll(now);
+		this.#peak = Math.max(this.#peak, late);
+
+		return this.#delay;
+	}
+
+	#roll(now: number) {
 		if (this.#windowEnd === undefined) this.#windowEnd = now + WINDOW;
 		else if (now >= this.#windowEnd) {
 			this.#commit(now);
 			this.#peak = 0;
 			this.#windowEnd = now + WINDOW;
 		}
-		this.#peak = Math.max(this.#peak, late);
-
-		return this.#delay;
 	}
 
 	#commit(now: number) {

@@ -375,7 +375,10 @@ export class Sync {
 		if (!owed && !this.#nudges(behind)) return false;
 		// The delay fell short as surely as if the audio had arrived that late, and a shortfall that recurs is
 		// learned the same way. Not while catching up, when it is the stretch lagging what it was asked.
-		if (owed && !this.#catching(now)) this.#adaptive?.short(behind, now);
+		if (owed && !this.#catching(now) && this.#adaptive) {
+			this.#adaptive.short(behind, now);
+			this.#target.set(Time.Milli(this.#adaptive.delay));
+		}
 		this.#setDebt(this.#debtNow(now) + behind, now);
 		if (this.#debt > JUMP) this.#jump(now);
 		return true;
@@ -601,7 +604,10 @@ export class Sync {
 		// Audio plays an output latency ahead of the clock (see `registerOutput`), so it is late that much sooner.
 		const lead = label === "audio" ? this.#lead() : 0;
 		if (sleep < lead && this.#accrues(lead - sleep, now)) {
-			this.#adaptive?.stalled(Time.Milli.sub(ref, currentRef), now);
+			if (this.#adaptive) {
+				this.#adaptive.stalled(Time.Milli.sub(ref, currentRef), now);
+				this.#target.set(Time.Milli(this.#adaptive.delay));
+			}
 			this.#setDebt(debt + lead - sleep, now);
 			sleep = Time.Milli(lead);
 			if (this.#debt > JUMP) this.#jump(now);
