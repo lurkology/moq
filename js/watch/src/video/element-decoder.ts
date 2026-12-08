@@ -445,7 +445,10 @@ export class ElementDecoder implements FrameDecoder {
 			// Played out to a gap, which a skipped group leaves.
 			this.#seek(target);
 		} else {
-			rate = Math.min(MAX_RATE, Math.max(MIN_RATE, rate + Math.min(diff, (CATCH_UP_FPS * this.#nominal) / TIMESCALE)));
+			rate = Math.min(
+				MAX_RATE,
+				Math.max(MIN_RATE, rate + Math.min(diff, (CATCH_UP_FPS * this.#nominal) / TIMESCALE)),
+			);
 		}
 		if (Math.abs(rate - video.playbackRate) > 0.004) video.playbackRate = rate;
 		if (video.paused) video.play().catch(() => {});
