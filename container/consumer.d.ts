@@ -15,6 +15,12 @@ export interface ConsumerProps {
      * `maxAge`; both measure the same budget, one on the wire and one as frames are read.
      */
     maxAge?: GetterInit<Time.Milli>;
+    /**
+     * How long a head group that went quiet is waited for while a later one arrives, in milliseconds
+     * (default and least: 500). What is read out plays a delay later, and a player can spend part of
+     * that waiting for a group the link is late with.
+     */
+    patience?: GetterInit<Time.Milli>;
 }
 /** Reads frames from a MoQ track in order, buffering groups and skipping ones that age past `maxAge`. */
 export declare class Consumer {

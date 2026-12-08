@@ -40,6 +40,7 @@ export class Consumer {
     #track;
     #format;
     #maxAge;
+    #patience;
     #groups = [];
     #active; // the active group sequence number
     // Presentation end (max PTS + duration) of the group we most recently advanced past, so next()'s
@@ -73,6 +74,7 @@ export class Consumer {
         this.#track = track;
         this.#format = props.format;
         this.#maxAge = getter(props.maxAge ?? Moq.Time.Milli.zero);
+        this.#patience = getter(props.patience ?? Moq.Time.Milli.zero);
         this.#signals.spawn(this.#run.bind(this));
         this.#signals.cleanup(() => {
             this.#track.close();
@@ -255,13 +257,14 @@ export class Consumer {
     // Whether delivery up to `sequence` has gone quiet for STUCK while a later group has been arriving at least as long.
     #stuck(sequence) {
         const now = performance.now();
+        const wait = Math.max(STUCK, this.#patience.peek());
         let later = false;
         for (const group of this.#groups) {
             if (group.consumer.sequence <= sequence) {
-                if (now - group.heard <= STUCK)
+                if (now - group.heard <= wait)
                     return false;
             }
-            else if (group.opened !== undefined && now - group.opened > STUCK)
+            else if (group.opened !== undefined && now - group.opened > wait)
                 later = true;
         }
         return later;

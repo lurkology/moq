@@ -1,12 +1,12 @@
 {
   "name": "@moq/hang",
   "type": "module",
-  "version": "0.5.4-lurkology.1",
+  "version": "0.5.4-lurkology.2",
   "description": "WebCodecs-based media format for MoQ",
   "license": "(MIT OR Apache-2.0)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lurkology/moq.git",
+    "url": "git+https://github.com/moq-dev/moq.git",
     "directory": "js/hang"
   },
   "sideEffects": false,
