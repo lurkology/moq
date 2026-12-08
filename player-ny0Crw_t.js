@@ -81,15 +81,18 @@ var y = 250, te = 4e3, b = class {
 		this.#t = Math.max(0, this.#t - e), this.#l = Infinity, this.#u = void 0, this.#r = void 0, this.#i = Math.max(300, Math.ceil((this.#i - e) / C) * C);
 	}
 	stalled(e, t) {
-		this.#f = this.#f.filter((e) => t - e < de), this.#f.push(t), this.#f.length >= 2 && e < ne && (this.#t = Math.max(this.#t, e));
+		this.#f = this.#f.filter((e) => t - e < de), this.#f.push(t), !(this.#f.length < 2 || e >= ne) && (this.#p(t), this.#t = Math.max(this.#t, e));
 	}
 	short(e, t) {
 		this.stalled(this.#i - 40 + e, t);
 	}
 	add(e, t) {
-		return this.#l = Math.min(this.#l, e), this.#u === void 0 ? this.#u = t + pe : t >= this.#u && (this.#l >= me && (this.#d = this.#l), this.#l = Infinity, this.#u = t + pe), e >= ue ? this.#i : (this.#n === void 0 ? this.#n = t + re : t >= this.#n && (this.#p(t), this.#t = 0, this.#n = t + re), this.#t = Math.max(this.#t, e), this.#i);
+		return this.#l = Math.min(this.#l, e), this.#u === void 0 ? this.#u = t + pe : t >= this.#u && (this.#l >= me && (this.#d = this.#l), this.#l = Infinity, this.#u = t + pe), e >= Math.max(ue, this.#i) ? this.#i : (this.#p(t), this.#t = Math.max(this.#t, e), this.#i);
 	}
 	#p(e) {
+		this.#n === void 0 ? this.#n = e + re : e >= this.#n && (this.#m(e), this.#t = 0, this.#n = e + re);
+	}
+	#m(e) {
 		let t = this.#i > se, n = t ? ce : ie;
 		for (let e = 0; e < S; e++) this.#e[e] *= n;
 		this.#e[Math.floor(Math.max(0, this.#t) / x)] += 1 - n;
@@ -224,7 +227,9 @@ var y = 250, te = 4e3, b = class {
 	}
 	owe(e) {
 		let t = r.Milli.now(), n = this.#P(e, t, 0);
-		return !n && !this.#F(e) ? !1 : (n && !this.#A(t) && this.#b?.short(e, t), this.#O(this.#D(t) + e, t), this.#t > D && this.#N(t), !0);
+		if (!n && !this.#F(e)) return !1;
+		let i = n && !this.#A(t);
+		return i && this.#b?.short(e, t), this.#O(this.#D(t) + e, t), this.#t > D && this.#N(t), i && this.#b && this.#x.set(r.Milli(this.#b.delay)), !0;
 	}
 	lead(e) {
 		let t = r.Milli.now(), n = this.#D(t);
@@ -331,7 +336,7 @@ var y = 250, te = 4e3, b = class {
 			return;
 		}
 		let s = this.#e.delay.peek(), c = this.#D(i), l = r.Milli.add(r.Milli.sub(o, a), r.Milli(s + c)), u = n === "audio" ? this.#M() : 0;
-		if (l < u && this.#P(u - l, i) && (this.#b?.stalled(r.Milli.sub(a, o), i), this.#O(c + u - l, i), l = r.Milli(u), this.#t > D && this.#N(i)), l < 0) {
+		if (l < u && this.#P(u - l, i) && (this.#b?.stalled(r.Milli.sub(a, o), i), this.#O(c + u - l, i), l = r.Milli(u), this.#t > D && this.#N(i), this.#b && this.#x.set(r.Milli(this.#b.delay))), l < 0) {
 			let e = this.#p.get(n);
 			e ? (e.count++, e.maxMs = Math.max(e.maxMs, -l)) : this.#p.set(n, {
 				count: 1,
@@ -1665,7 +1670,7 @@ var mn = 3e4, hn = 250, gn = 1e3, _n = r.Milli(10), vn = 5, yn = 21, bn = class 
 			broadcast: a,
 			track: n,
 			priority: c.PRIORITY.audio,
-			maxAge: this.sync.out.maxAge
+			maxAge: this.sync.out.backlog
 		});
 		o && (i.container.kind === "cmaf" ? this.#D(e, o, i) : this.#E(e, o, i));
 	}
@@ -2992,7 +2997,7 @@ var Dr = r.Milli(350), Or = r.Milli(1050), kr = r.Milli(50), Ar = 3e4, jr = 48e4
 			broadcast: this.broadcast,
 			track: this.track,
 			priority: c.PRIORITY.video,
-			maxAge: this.sync.out.maxAge
+			maxAge: this.sync.out.backlog
 		});
 		if (!t) return;
 		let n = {
@@ -3881,4 +3886,4 @@ var hi = class {
 //#endregion
 export { bn as _, Yn as a, Me as b, Gn as c, Wn as d, Vn as f, wn as g, Tn as h, Kr as i, Hn as l, Fn as m, hi as n, Jn as o, In as p, li as r, Kn as s, gi as t, Un as u, E as v, Ie as x, xe as y };
 
-//# sourceMappingURL=player-CX_IyWaY.js.map
+//# sourceMappingURL=player-ny0Crw_t.js.map
