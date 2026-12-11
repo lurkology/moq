@@ -1,8 +1,8 @@
 import { Effect, type Getter, getter, type Inputs, type Readonlys, readonlys, Signal } from "@moq/signals";
 import type { Decoder } from "./decoder";
 
-const MIN_GAIN = 0.001;
-const FADE_TIME = 0.2;
+// The time constant of a volume change: 95% of the way there in three of them.
+const FADE_TIME = 0.03;
 
 export type EmitterInput = {
 	volume: Getter<number>;
@@ -80,16 +80,10 @@ export class Emitter {
 			const gain = effect.get(this.#gain);
 			if (!gain) return;
 
-			// Cancel any scheduled transitions on change.
-			effect.cleanup(() => gain.gain.cancelScheduledValues(gain.context.currentTime));
-
-			const volume = effect.get(this.in.volume);
-			if (volume < MIN_GAIN) {
-				gain.gain.exponentialRampToValueAtTime(MIN_GAIN, gain.context.currentTime + FADE_TIME);
-				gain.gain.setValueAtTime(0, gain.context.currentTime + FADE_TIME + 0.01);
-			} else {
-				gain.gain.exponentialRampToValueAtTime(volume, gain.context.currentTime + FADE_TIME);
-			}
+			// Never a ramp cut short by the next change: Firefox has no cancelAndHoldAtTime, so a
+			// canceled ramp snaps the gain back to where it started, a click per step of a dragged slider.
+			// A target takes over from wherever the gain is.
+			gain.gain.setTargetAtTime(effect.get(this.in.volume), gain.context.currentTime, FADE_TIME);
 		});
 	}
 
