@@ -154,6 +154,8 @@ export class Player {
 		this.#signals.run((effect) => {
 			effect.get(this.in.paused);
 			effect.get(videoSource.out.track);
+			// Unmuting subscribes to the audio again, from the start of a group that is up to its length old.
+			effect.get(this.#audioEnabled);
 			this.sync.settle();
 		});
 		// A publisher that reconnects comes back under a new path with timestamps from zero again: the
