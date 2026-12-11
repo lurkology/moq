@@ -2,6 +2,8 @@ import * as Catalog from "@moq/hang/catalog";
 import type * as Moq from "@moq/net";
 import { Path } from "@moq/net";
 import { Effect, type Getter, type Inputs, type Readonlys, Signal } from "@moq/signals";
+/** How long the catalog outlives a broadcast that was withdrawn, for one announced again at once. */
+export declare const WITHDRAWN_GRACE = 5000;
 export declare const CATALOG_FORMATS: readonly ["hang", "msf", "hangz", "manual"];
 export type CatalogFormat = (typeof CATALOG_FORMATS)[number];
 type Status = "offline" | "loading" | "live";
