@@ -3889,7 +3889,7 @@ var gi = class {
 			container: this.in.container,
 			enabled: this.#n
 		}), this.#r.cleanup(() => this.textRenderer.close()), this.#r.run((e) => {
-			e.get(this.in.paused), e.get(t.out.track), this.sync.settle();
+			e.get(this.in.paused), e.get(t.out.track), e.get(this.#t), this.sync.settle();
 		}), this.#r.run((e) => {
 			e.get(this.in.name), this.sync.reset(), this.audio.reset();
 		}), this.#r.run((e) => {
@@ -3911,4 +3911,4 @@ var gi = class {
 //#endregion
 export { Re as S, En as _, Xn as a, Se as b, Kn as c, Gn as d, G as f, Dn as g, In as h, qr as i, K as l, Rn as m, gi as n, Yn as o, zn as p, ui as r, qn as s, _i as t, Wn as u, Cn as v, Ne as x, T as y };
 
-//# sourceMappingURL=player-HWD_RuEn.js.map
+//# sourceMappingURL=player-hDOSMNki.js.map
